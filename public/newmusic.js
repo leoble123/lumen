@@ -3,7 +3,9 @@
 //   plays counted on this device, saved albums and follows → a score per artist.
 // Their recent releases are ranked by that score and freshness ("For you"), listed by date ("Latest"),
 // and announced albums get live countdowns ("Coming soon", via MusicBrainz + Spotify pre-saves).
-import { api } from './api.js';
+import { api as rawApi, coolingDown } from './api.js';
+// everything here is background work: it waits behind anything you tap
+const api = (path, opts = {}) => rawApi(path, { ...opts, priority: 'low' });
 import * as kv from './kv.js';
 import * as stats from './stats.js';
 import * as upcoming from './upcoming.js';
@@ -14,7 +16,7 @@ let ctx;   // { isLoggedIn, onBadge(count) }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DAY = 864e5;
-let releases = [], soon = [], artists = new Map(), loading = null, filter = 'all', loadedAt = 0, progress = 0;
+let scanning = false, releases = [], soon = [], artists = new Map(), loading = null, filter = 'all', loadedAt = 0, progress = 0;
 
 export function setup(c) { ctx = c; }
 
@@ -59,7 +61,8 @@ async function scoreArtists() {
 async function releasesFor(a, deep) {
   const key = 'rel2:' + a.id;
   const saved = await kv.get(key).catch(() => null);
-  if (saved && Date.now() - saved.at < 12 * 3600e3) return saved.items;
+  if (saved && Date.now() - saved.at < 20 * 3600e3) return saved.items;
+  if (coolingDown()) return saved?.items || [];
   // albums and singles separately: one combined list puts all albums first and hides new singles
   const groups = deep ? ['single', 'album'] : ['album,single'];
   const lists = await Promise.all(groups.map(g => api(`/artists/${a.id}/albums`, { query: { include_groups: g, limit: deep ? 6 : 10 } }).catch(() => null)));
@@ -75,15 +78,17 @@ async function releasesFor(a, deep) {
 export function refresh(force) {
   if (!ctx.isLoggedIn()) return Promise.resolve();
   if (loading) return loading;
-  if (!force && Date.now() - loadedAt < 30 * 60e3 && releases.length) return Promise.resolve();
+  if (!force && Date.now() - loadedAt < 3 * 3600e3 && releases.length) return Promise.resolve();
   loading = (async () => {
+    scanning = true;
     progress = 0.05; releases.length ? setBar() : render();
     const list = await scoreArtists();
     artists = new Map(list.map(a => [a.id, a]));
     const cutoff = Date.now() - 120 * DAY;
     const all = new Map(), future = new Map();
     let done = 0;
-    const queue = list.map((a, i) => [a, i < 40]);
+    const queue = list.slice(0, 45).map((a, i) => [a, i < 15]);
+    const count = queue.length;
     const worker = async () => {
       while (queue.length) {
         const [a, deep] = queue.shift();
@@ -95,22 +100,36 @@ export function refresh(force) {
           }
         } catch {}
         done++;
-        progress = 0.05 + 0.9 * done / list.length;
+        progress = 0.05 + 0.9 * done / count;
+        if (coolingDown()) queue.length = 0;   // Spotify said slow down: show what we have
         // re-draw the page only once early (so it's not blank), then just move the progress bar: no jumping
         if (!releases.length && all.size >= 6) { releases = rank([...all.values()]); render(); } else setBar();
       }
     };
-    await Promise.all([worker(), worker(), worker()]);
+    await Promise.all([worker(), worker()]);
     releases = rank([...all.values()]);
-    loadedAt = Date.now(); progress = 0;
+    loadedAt = Date.now(); progress = 0; scanning = false;
     const spotSoon = [...future.values()].map(r => ({ id: r.id, uri: r.uri, name: r.name, type: r.type, date: r.release_date, img: r.img, artist: artists.get(r.artistId) || r.artists[0] }));
     soon = upcoming.dedupe(spotSoon);
     keepScroll(render);
     updateBadge();
+    saveLast();
+    if (coolingDown()) setTimeout(() => refresh(true), coolingDown() + 3000);   // finish the rest once Spotify allows it
     const mb = await upcoming.forArtists(list.slice(0, 60)).catch(() => []);
-    if (mb.length) { soon = upcoming.dedupe([...spotSoon, ...mb]); keepScroll(render); }
-  })().finally(() => { loading = null; progress = 0; });
+    if (mb.length) { soon = upcoming.dedupe([...spotSoon, ...mb]); keepScroll(render); saveLast(); }
+  })().finally(() => { loading = null; progress = 0; scanning = false; });
   return loading;
+}
+
+// The last results are kept, so the page opens instantly next time (then refreshes quietly)
+function saveLast() { kv.set('nm:last', { at: Date.now(), releases, soon, artists: [...artists.values()] }).catch(() => {}); }
+async function loadLast() {
+  const v = await kv.get('nm:last').catch(() => null);
+  if (!v || releases.length) return;
+  releases = v.releases || []; soon = (v.soon || []).filter(u => (upcoming.releaseTime(u.date) ?? Infinity) > Date.now() - DAY);
+  artists = new Map((v.artists || []).map(a => [a.id, a]));
+  loadedAt = v.at;
+  releases = rank(releases);
 }
 
 function rank(list) {
@@ -171,7 +190,7 @@ export function render() {
   if (!body) return;
   if (!ctx.isLoggedIn()) { body.innerHTML = '<p class="empty">Connect Spotify to see new music from your artists.</p>'; return; }
   const bar = `<div class="nm-load${progress ? ' on' : ''}"><i style="transform:scaleX(${progress.toFixed(3)})"></i></div>`;
-  if (!releases.length && loading) {
+  if (!releases.length && scanning) {
     body.innerHTML = bar + `<div class="nm-hero skeleton"></div><div class="row-scroll">${Array(6).fill('<div><div class="skeleton" style="aspect-ratio:1"></div></div>').join('')}</div>`;
     return;
   }
@@ -186,14 +205,15 @@ export function render() {
     ${picks.length ? `<div class="section-title">For you</div>${forYouHero(picks[0])}${picks.length > 1 ? `<div class="row-scroll nm-picks">${picks.slice(1).map(card).join('')}</div>` : ''}` : ''}
     ${soon.length && filter === 'all' ? `<div class="section-title">Coming soon</div><div class="row-scroll">${soon.slice(0, 20).map(soonCard).join('')}</div>` : ''}
     ${groups.filter(([, l]) => l.length).map(([t, l]) => `<div class="section-title nm-sub">${t}</div><div class="nm-list">${l.map(r => row(r, seen)).join('')}</div>`).join('')}
-    ${!list.length && !loading ? '<p class="empty">Nothing new from the artists you listen to in the last few months.</p>' : ''}`;
+    ${!list.length && !scanning ? `<p class="empty">${coolingDown() ? 'Spotify asked Lumen to slow down for a moment. New Music fills in by itself shortly.' : 'Nothing new from the artists you listen to in the last few months.'}</p>` : ''}`;
   body.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f; render(); });
   body.querySelectorAll('.glass').forEach(el => window.__lumenGlass?.attach(el));
 }
 
-export function open() {
+export async function open() {
   seenAtOpen = Number(localStorage.getItem('lumen.newSeenAt') || 0);
   markSeen();
+  await loadLast();
   render();
   refresh();
 }

@@ -78,6 +78,18 @@ export function renderList(el, cfg) {
   markPlaying();
 }
 
+/** Adds rows for more songs to a list that's already on screen (no redraw, no flashing). */
+export function appendList(el, tracks) {
+  const cfg = lists.get(el);
+  if (!cfg || !el.querySelector('.track')) return false;
+  const from = el.querySelectorAll('.track').length;
+  cfg.tracks = tracks;
+  el.insertAdjacentHTML('beforeend', tracks.slice(from).map((t, i) => trackRow(t, from + i, cfg)).join(''));
+  el.querySelectorAll('.track').forEach((r, i) => { if (i >= from) r.classList.add('more-row'); });
+  markPlaying();
+  return true;
+}
+
 export function markPlaying() {
   const uri = ctx?.getState().track?.uri;
   document.querySelectorAll('.track').forEach(r => r.classList.toggle('playing', !!uri && r.dataset.uri === uri));
@@ -481,10 +493,16 @@ async function playlistPage(my) {
       } : null,
     });
   };
-  render();
+  // first 50 songs straight away, the rest are added underneath as they arrive (no redraws)
   if (p.items) {
-    await allPages(p.items, entryToTrack, list => { tracks = list; render(); });
-  }
+    let first = true;
+    await allPages(p.items, entryToTrack, list => {
+      tracks = list;
+      if (page !== my) return;
+      if (first || !appendList($('#detail-body'), tracks)) { first = false; render(); }
+      else { const sub = document.querySelector('#detail-head .hero-sub'); if (sub) sub.innerHTML = `By ${esc(p.owner?.display_name || 'Spotify')} · ${tracks.length} songs · ${totalTime(tracks)}`; }
+    });
+  } else render();
 }
 
 async function editPlaylist(p) {
@@ -510,7 +528,7 @@ const byArtist = (t, id) => t?.artists?.some(x => (x.id || idOf(x.uri)) === id);
 const baseTitle = s => String(s || '').toLowerCase().replace(/\s*[-–(\[].*?(remaster|live|version|edit|mix|mono|stereo|deluxe|acoustic|sped|slowed).*$/i, '').replace(/[^\p{L}\p{N}]+/gu, '');
 async function popularSongs(a) {
   const q = `artist:"${a.name.replace(/"/g, '')}"`;
-  const pages = await Promise.allSettled([0, 10, 20, 30].map(offset => api('/search', { query: { q, type: 'track', limit: 10, offset } })));
+  const pages = await Promise.allSettled([0, 10, 20].map(offset => api('/search', { query: { q, type: 'track', limit: 10, offset } })));
   let items = pages.flatMap(p => p.value?.tracks?.items || []).filter(Boolean);
   if (items.filter(t => byArtist(t, a.id)).length < 5) {   // the field filter can come back empty; plain search instead
     const plain = await Promise.allSettled([0, 10].map(offset => api('/search', { query: { q: a.name, type: 'track', limit: 10, offset } })));
@@ -539,7 +557,7 @@ async function albumsOf(id, group, maxPages) {
 }
 async function discography(id) {
   let [albums, singles, appears] = await Promise.all([
-    albumsOf(id, 'album', 5).catch(() => null), albumsOf(id, 'single', 5).catch(() => null), albumsOf(id, 'appears_on', 2).catch(() => []),
+    albumsOf(id, 'album', 3).catch(() => null), albumsOf(id, 'single', 3).catch(() => null), albumsOf(id, 'appears_on', 1).catch(() => []),
   ]);
   const own = new Set([...(albums || []), ...(singles || [])].map(x => x.id));
   appears = appears.filter(x => !own.has(x.id));
@@ -700,7 +718,13 @@ async function likedPage(my) {
       onRemoveLocal: i => { tracks.splice(i, 1); render(); } });
   };
   const first = await api('/me/tracks', { query: { limit: 50 } });
-  await allPages(first, e => normTrack(e.track), list => { tracks = list; render(); }, 3000);
+  let drawn = false;
+  await allPages(first, e => normTrack(e.track), list => {
+    tracks = list;
+    if (page !== my) return;
+    if (!drawn || !appendList($('#detail-body'), tracks)) { drawn = true; render(); }
+    else { const sub = document.querySelector('#detail-head .hero-sub'); if (sub) sub.textContent = `${tracks.length} songs`; }
+  }, 3000);
 }
 
 export function setup(c) { ctx = c; }

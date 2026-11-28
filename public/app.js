@@ -340,32 +340,51 @@ const fromHex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const lum = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 
+// Colours from the cover, weighted by how much of the cover they actually fill.
+// A mostly black/grey cover with a few bright specks (e.g. rainbow glints) gets a neutral palette,
+// not one built from the specks.
 function extractColors(img) {
   try {
-    const c = document.createElement('canvas'); c.width = c.height = 48;
+    const N = 56, c = document.createElement('canvas'); c.width = c.height = N;
     const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(img, 0, 0, 48, 48);
-    const d = ctx.getImageData(0, 0, 48, 48).data;
+    ctx.drawImage(img, 0, 0, N, N);
+    const d = ctx.getImageData(0, 0, N, N).data;
     const buckets = new Map();
+    let colorful = 0;
+    const total = N * N;
     for (let i = 0; i < d.length; i += 4) {
-      const key = (d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | (d[i + 2] >> 4);
+      const r = d[i], g = d[i + 1], bl = d[i + 2];
+      const mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
+      if (mx - mn > 48 && mx > 50) colorful++;
+      const key = (r >> 5) << 6 | (g >> 5) << 3 | (bl >> 5);
       const b = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 };
-      b.n++; b.r += d[i]; b.g += d[i + 1]; b.b += d[i + 2]; buckets.set(key, b);
+      b.n++; b.r += r; b.g += g; b.b += bl; buckets.set(key, b);
     }
+    const neutral = colorful / total < 0.08;
     const cols = [...buckets.values()].map(b => {
       const rgb = [b.r / b.n, b.g / b.n, b.b / b.n];
       const mx = Math.max(...rgb), mn = Math.min(...rgb);
-      const sat = mx ? (mx - mn) / mx : 0;
-      return { rgb, sat, score: b.n * (0.3 + sat) * (mx > 35 ? 1 : 0.25) };
+      const sat = mx ? (mx - mn) / mx : 0, share = b.n / total;
+      // population first; colour only helps a colour that's actually a real part of the picture
+      return { rgb, sat, share, score: share * (neutral ? 1 : 1 + (share > 0.02 ? sat * 1.2 : 0)) };
     }).sort((a, b) => b.score - a.score);
     const picked = [];
     for (const c of cols) {
-      if (picked.every(p => Math.hypot(...p.rgb.map((v, i) => v - c.rgb[i])) > 60)) picked.push(c);
+      if (c.share < 0.01 && picked.length) continue;
+      if (picked.every(p => Math.hypot(...p.rgb.map((v, i) => v - c.rgb[i])) > 42)) picked.push(c);
       if (picked.length === 4) break;
     }
-    while (picked.length < 4) picked.push({ rgb: mix(picked[0]?.rgb || [60, 60, 60], [0, 0, 0], 0.4 * picked.length), sat: 0 });
-    const accent = [...picked].sort((a, b) => b.sat * (lum(b.rgb) > .15) - a.sat * (lum(a.rgb) > .15))[0].rgb;
-    return { bg: picked.map(p => toHex(p.rgb.map(v => v * 0.85))), accent: toHex(accent) };
+    while (picked.length < 4) picked.push({ rgb: mix(picked[0]?.rgb || [60, 60, 60], [0, 0, 0], 0.3 * picked.length), sat: 0, share: 0 });
+    // keep it readable: lift near-black so the background isn't a dead void, and calm neutral covers right down
+    const tone = rgb => {
+      let v = neutral ? mix(rgb, [lum(rgb) * 255, lum(rgb) * 255, lum(rgb) * 255], 0.6) : rgb;
+      if (lum(v) < 0.09) v = mix(v, neutral ? [58, 58, 64] : mix(v, [90, 90, 100], 0.5), 0.45);
+      return toHex(v.map(x => x * 0.9));
+    };
+    // accent: the most colourful colour that covers a real part of the cover, else a soft light grey
+    const strong = cols.filter(c => c.share >= 0.03 && c.sat > 0.3 && lum(c.rgb) > 0.15).sort((a, b) => b.sat * b.share - a.sat * a.share)[0];
+    const accent = neutral || !strong ? (cols.find(c => c.share > 0.02 && lum(c.rgb) > 0.55)?.rgb || [214, 214, 220]) : strong.rgb;
+    return { bg: picked.map(p => tone(p.rgb)), accent: toHex(neutral ? mix(accent, [220, 220, 226], 0.5) : accent), neutral };
   } catch { return null; }
 }
 
@@ -375,7 +394,10 @@ async function vibrantPalettes(img) {
   if (!window.Vibrant) return null;
   try {
     const p = await window.Vibrant.from(img).quality(3).getPalette();
-    const hex = k => p[k] ? (p[k].getHex ? p[k].getHex() : p[k].hex) : null;
+    // ignore swatches that only cover a speck of the cover (they made black covers look red or blue)
+    const pop = sw => sw ? (sw.getPopulation ? sw.getPopulation() : sw.population || sw._population || 0) : 0;
+    const total = Object.values(p).reduce((sum, sw) => sum + pop(sw), 0) || 1;
+    const hex = k => p[k] && pop(p[k]) / total >= 0.04 ? (p[k].getHex ? p[k].getHex() : p[k].hex) : null;
     const pick = (...ks) => ks.map(hex).find(Boolean);
     const V = pick('Vibrant', 'LightVibrant', 'Muted', 'DarkVibrant'), M = pick('Muted', 'DarkMuted', 'Vibrant'), DV = pick('DarkVibrant', 'DarkMuted', 'Vibrant'),
       DM = pick('DarkMuted', 'DarkVibrant', 'Muted'), LV = pick('LightVibrant', 'Vibrant', 'LightMuted'), LM = pick('LightMuted', 'Muted', 'LightVibrant');
@@ -497,7 +519,8 @@ function setArt(t) {
     currentArt = t.image;
     applyColors(); applyBackground();
     // richer palettes arrive a moment later (node-vibrant)
-    if (!t.demoColors) vibrantPalettes(loader).then(p => { if (p && state.track?.id === t.id) { artPalettes = p; applyColors(); } });
+    // (a mostly black/grey cover keeps its neutral look in "Auto"; the other palettes still come from Vibrant)
+    if (!t.demoColors) vibrantPalettes(loader).then(p => { if (p && state.track?.id === t.id) { if (artColors?.neutral) p.auto = artColors; artPalettes = p; applyColors(); } });
   };
   loader.onerror = () => { img.src = t.image; img.style.opacity = 1; currentArt = t.image; applyBackground(); };
   loader.src = t.image;
@@ -1360,4 +1383,13 @@ async function boot() {
 boot();
 
 // For automated tests
-window.__lumen = { ANDROID, newmusic, sleep, stats, pip, info, songInfo, get lyricsLines() { return lines; }, pages, devices, home, palette, themes, bgGl, applyAll, wallpaper, particles, cssedit, get artPalettes() { return artPalettes; }, settings, setSetting, resetSettings, checkUpdates, get readyVersion() { return readyVersion; }, get runningVersion() { return runningVersion; }, get state() { return state; }, get source() { return source; } };
+// Spotify's rate limit: say so once, calmly (music keeps playing; pages fill in after the pause)
+let rlToastAt = 0;
+addEventListener('lumen-ratelimit', e => {
+  if (Date.now() - rlToastAt < 60000) return;
+  rlToastAt = Date.now();
+  const s = Math.ceil(e.detail.ms / 1000);
+  toast(`Spotify asked Lumen to slow down for ${s >= 90 ? Math.ceil(s / 60) + ' min' : s + ' s'}. Your music keeps playing.`);
+});
+
+window.__lumen = { ANDROID, extractColors, newmusic, sleep, stats, pip, info, songInfo, get lyricsLines() { return lines; }, pages, devices, home, palette, themes, bgGl, applyAll, wallpaper, particles, cssedit, get artPalettes() { return artPalettes; }, settings, setSetting, resetSettings, checkUpdates, get readyVersion() { return readyVersion; }, get runningVersion() { return runningVersion; }, get state() { return state; }, get source() { return source; } };
