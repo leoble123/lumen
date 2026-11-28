@@ -792,10 +792,15 @@ function seekTo(ms) {
   manualOffset = 0;
   run(() => source.seek(ms));
 }
-async function run(fn) { try { await fn(); } catch (e) { toast(e.message || String(e)); } }
+async function run(fn) { try { await fn(); } catch (e) { if (e?.rateLimited) rateLimitNote(e); else toast(e.message || String(e)); } }
 const needSource = fn => () => source ? run(fn) : toast('Connect Spotify or try the demo first.');
 
-$('#btn-play').onclick = needSource(() => { haptic('tap'); return source.toggle(); });
+$('#btn-play').onclick = needSource(() => {
+  haptic('tap');
+  // show the change right away; the real state follows a moment later (no waiting on Spotify)
+  if (state.track && source.kind !== 'demo') onState({ ...state, paused: !state.paused, positionMs: position(), at: performance.now() });
+  return source.toggle();
+});
 $('#mini-play').onclick = e => { e.stopPropagation(); $('#btn-play').click(); };
 $('#btn-next').onclick = needSource(() => { haptic('tap'); return source.next(); });
 $('#mini-next').onclick = e => { e.stopPropagation(); $('#btn-next').click(); };
@@ -1383,13 +1388,13 @@ async function boot() {
 boot();
 
 // For automated tests
-// Spotify's rate limit: say so once, calmly (music keeps playing; pages fill in after the pause)
+// Spotify's rate limit: Lumen paces itself and waits out short pauses, so there's no pop-up for it.
+// Only an action you tapped that couldn't go through gets a short, quiet note (at most once a minute).
 let rlToastAt = 0;
-addEventListener('lumen-ratelimit', e => {
+function rateLimitNote(e) {
   if (Date.now() - rlToastAt < 60000) return;
   rlToastAt = Date.now();
-  const s = Math.ceil(e.detail.ms / 1000);
-  toast(`Spotify asked Lumen to slow down for ${s >= 90 ? Math.ceil(s / 60) + ' min' : s + ' s'}. Your music keeps playing.`);
-});
+  toast('Spotify is busy for a moment. Try that again shortly.');
+}
 
 window.__lumen = { ANDROID, extractColors, newmusic, sleep, stats, pip, info, songInfo, get lyricsLines() { return lines; }, pages, devices, home, palette, themes, bgGl, applyAll, wallpaper, particles, cssedit, get artPalettes() { return artPalettes; }, settings, setSetting, resetSettings, checkUpdates, get readyVersion() { return readyVersion; }, get runningVersion() { return runningVersion; }, get state() { return state; }, get source() { return source; } };

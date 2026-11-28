@@ -31,7 +31,8 @@ export async function refresh() {
   devices = res?.devices || [];
   const lumenId = src.kind === 'app' ? src.deviceId : null;
   // "This computer" always appears so you can bring playback back into Lumen
-  const others = devices.filter(d => d.id !== lumenId && d.name !== 'Lumen');
+  // (older leftover entries of this same computer are hidden; your other computers show by name, e.g. "Lumen (Mac)")
+  const others = devices.filter(d => d.id !== lumenId && d.name !== 'Lumen' && !(src.label && d.name === src.label));
   const phoneOk = ANDROID && typeof window.LumenAndroid?.phoneConnect === 'function';
   const lumenDev = devices.find(d => d.id === lumenId) || { id: '__lumen', name: 'Lumen (this computer)', type: ANDROID ? 'Smartphone' : 'Computer', is_active: false, supports_volume: true, volume_percent: null };
   const row = (d, isLumen) => {

@@ -25,6 +25,27 @@ const fromApiState = s => ({
   shuffle: s.shuffle_state, repeat: s.repeat_state, volume: s.device?.volume_percent, deviceName: s.device?.name,
 });
 
+// How long until the next "what's playing?" check. Every copy of Lumen on your account shares Spotify's
+// limit, so this stays relaxed and is smart about it instead: check right when the song ends,
+// shortly after you change something, and rarely when nothing is happening or the app is in the background.
+function nextCheck(st, base = 5000) {
+  if (document.hidden) return 30000;
+  if (!st?.track) return 5000;
+  if (st.paused) return 6000;
+  base = Math.min(base, 4000);
+  const left = (st.track.durationMs || 0) - (st.positionMs + performance.now() - st.at);
+  return Math.max(1200, Math.min(base, left + 800));
+}
+
+// Coming back to Lumen (opening the app, clicking into the window) checks right away: no stale song
+function onReturn(fn) {
+  let lastAt = 0;
+  const go = () => { if (!document.hidden && Date.now() - lastAt > 1500) { lastAt = Date.now(); fn(); } };
+  addEventListener('focus', go);
+  document.addEventListener('visibilitychange', go);
+  return () => { removeEventListener('focus', go); document.removeEventListener('visibilitychange', go); };
+}
+
 /* Sync: while this device isn't the one playing, follow whatever your account is playing elsewhere
    (phone, computer, speaker…) so every Lumen shows the same song, lyrics and progress.
    Controls then go to that device. Polls gently (4 s, 15 s in the background) to stay under Spotify's limits. */
@@ -32,21 +53,22 @@ function follower({ onState, localActive, isMine }) {
   let timer, stopped = false, remote = null;
   async function poll() {
     if (stopped) return;
-    let next = document.hidden ? 15000 : 4000;
+    let next = document.hidden ? 30000 : 6000;
     try {
       if (await localActive()) remote = null;
       else {
-        const s = await api('/me/player', { query: { additional_types: 'track,episode' } });
-        if (s?.item && s.device && !isMine(s.device)) { remote = fromApiState(s); onState(remote); }
+        const s = await api('/me/player', { query: { additional_types: 'track,episode' }, priority: 'poll' });
+        if (s?.item && s.device && !isMine(s.device)) { remote = fromApiState(s); onState(remote); next = nextCheck(remote, 6000); }
         else remote = null;
       }
     } catch (e) { if (e.rateLimited) next = Math.max(next, coolingDown() + 1000); }
     if (!stopped) timer = setTimeout(poll, next);
   }
-  const call = (p, opts) => api(p, opts).then(() => { clearTimeout(timer); timer = setTimeout(poll, 500); });
+  const call = (p, opts) => api(p, opts).then(() => { clearTimeout(timer); timer = setTimeout(poll, 900); });
+  let off = null;
   return {
-    start() { timer = setTimeout(poll, 1500); },
-    stop() { stopped = true; clearTimeout(timer); },
+    start() { timer = setTimeout(poll, 1500); off = onReturn(() => { clearTimeout(timer); poll(); }); },
+    stop() { stopped = true; clearTimeout(timer); off?.(); },
     get remote() { return remote; },
     // controls for the device that's playing elsewhere
     toggle: () => call(remote && !remote.paused ? '/me/player/pause' : '/me/player/play', { method: 'PUT' }),
@@ -60,6 +82,12 @@ function follower({ onState, localActive, isMine }) {
   };
 }
 
+// Each computer shows up under its own name in Spotify's device list (no two "Lumen"s to mix up)
+function deviceLabel() {
+  const p = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
+  return p.includes('mac') ? 'Lumen (Mac)' : p.includes('win') ? 'Lumen (PC)' : p.includes('linux') ? 'Lumen (Linux)' : 'Lumen';
+}
+
 /* 1) Play inside Lumen with the Spotify Web Playback SDK */
 export function sdkSource({ onState, onError, volume }) {
   let player, deviceId, last = null;
@@ -67,6 +95,7 @@ export function sdkSource({ onState, onError, volume }) {
     localActive: async () => { const st = await player?.getCurrentState?.().catch(() => null); return !!st && !st.paused; } });
   const self = {
     name: 'Playing in Lumen',
+    label: deviceLabel(),
     get deviceId() { return deviceId; },
     async start() {
       await new Promise((resolve, reject) => {
@@ -76,7 +105,7 @@ export function sdkSource({ onState, onError, volume }) {
         s.onerror = () => reject(new Error('Could not load the Spotify player'));
         document.head.appendChild(s);
       });
-      player = new window.Spotify.Player({ name: 'Lumen', getOAuthToken: cb => getToken().then(cb), volume });
+      player = new window.Spotify.Player({ name: deviceLabel(), getOAuthToken: cb => getToken().then(cb), volume });
       player.addListener('initialization_error', e => onError('init', e.message));
       player.addListener('authentication_error', e => onError('auth', e.message));
       player.addListener('account_error', () => onError('account', 'Spotify Premium is required to play music in Lumen.'));
@@ -101,12 +130,18 @@ export function sdkSource({ onState, onError, volume }) {
       if (!ok) throw new Error('Spotify player could not connect');
       await ready;
       // Move playback to Lumen
-      // Don't steal playback from your phone/speaker if something's already playing there: follow it instead
-      const now = await api('/me/player').catch(() => null);
-      if (!now?.is_playing) await api('/me/player', { method: 'PUT', body: { device_ids: [deviceId], play: false } }).catch(() => {});
+      // Lumen never grabs playback by itself (that's what made devices fight): it follows what's playing,
+      // and only plays here when you press play with nothing playing elsewhere, or pick it in Devices.
       fol.start();
     },
-    toggle: () => fol.remote ? fol.toggle() : (player.activateElement?.(), player.togglePlay()),
+    toggle: async () => {
+      if (fol.remote) return fol.toggle();
+      player.activateElement?.();
+      const st = await player.getCurrentState().catch(() => null);
+      if (st) return player.togglePlay();
+      // nothing playing anywhere: bring your last session here and resume it
+      return api('/me/player', { method: 'PUT', body: { device_ids: [deviceId], play: true } });
+    },
     next: () => fol.remote ? fol.next() : player.nextTrack(),
     prev: () => fol.remote ? fol.prev() : player.previousTrack(),
     seek: ms => fol.remote ? fol.seek(ms) : player.seek(Math.round(ms)),
@@ -124,16 +159,17 @@ export function sdkSource({ onState, onError, volume }) {
 
 /* 2) Remote-control the official Spotify app (or your phone/speaker) */
 export function remoteSource({ onState, onError }) {
-  let timer, stopped = false;
+  let timer, stopped = false, offReturn = null;
   async function poll() {
     if (stopped) return;
     try {
-      const s = await api('/me/player', { query: { additional_types: 'track,episode' } });
-      onState(s ? fromApiState(s) : { track: null, positionMs: 0, paused: true, at: performance.now() });
-      timer = setTimeout(poll, document.hidden ? 8000 : 2500);
-    } catch (e) { onError('poll', e.message); timer = setTimeout(poll, Math.max(document.hidden ? 8000 : 2500, coolingDown() + 1000)); }
+      const s = await api('/me/player', { query: { additional_types: 'track,episode' }, priority: 'poll' });
+      const st = s ? fromApiState(s) : { track: null, positionMs: 0, paused: true, at: performance.now() };
+      onState(st);
+      timer = setTimeout(poll, nextCheck(st));
+    } catch (e) { onError('poll', e.message); timer = setTimeout(poll, Math.max(document.hidden ? 30000 : 5000, coolingDown() + 1000)); }
   }
-  const refresh = () => { clearTimeout(timer); setTimeout(poll, 300); };
+  const refresh = () => { clearTimeout(timer); timer = setTimeout(poll, 900); };
   const call = (p, opts) => api(p, opts).then(refresh).catch(e => {
     const err = new Error(e.reason === 'NO_ACTIVE_DEVICE' || (e.status === 404 && p.startsWith('/me/player'))
       ? 'Open Spotify on any device and play something first.'
@@ -146,7 +182,7 @@ export function remoteSource({ onState, onError }) {
   onState = s => { paused = s.paused; wrapState(s); };
   return {
     name: 'Controlling Spotify',
-    start: async () => { poll(); },
+    start: async () => { poll(); offReturn = onReturn(() => { clearTimeout(timer); poll(); }); },
     toggle: () => call(paused ? '/me/player/play' : '/me/player/pause', { method: 'PUT' }),
     next: () => call('/me/player/next', { method: 'POST' }),
     prev: () => call('/me/player/previous', { method: 'POST' }),
@@ -155,7 +191,7 @@ export function remoteSource({ onState, onError }) {
     shuffle: on => call('/me/player/shuffle', { method: 'PUT', query: { state: on } }),
     repeat: mode => call('/me/player/repeat', { method: 'PUT', query: { state: mode } }),
     play: body => call('/me/player/play', { method: 'PUT', body }),
-    stop: () => { stopped = true; clearTimeout(timer); },
+    stop: () => { stopped = true; clearTimeout(timer); offReturn?.(); },
   };
 }
 

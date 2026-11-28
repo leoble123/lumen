@@ -1,5 +1,5 @@
 // Detail pages (playlist / album / artist / liked songs), track lists, menus, queue and playlist editing.
-import { api } from './api.js';
+import { api, coolingDown } from './api.js';
 import { icons } from './icons.js';
 import * as info from './info.js';
 import * as stats from './stats.js';
@@ -11,7 +11,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmt = ms => { const s = Math.max(0, Math.floor((ms || 0) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const idOf = uri => uri ? String(uri).split(':').pop() : '';
 const run = async fn => { try { return await fn(); } catch (e) { report(e); } };
+let busyNoteAt = 0;
 function report(e) {
+  if (e?.rateLimited) { if (Date.now() - busyNoteAt > 60000) { busyNoteAt = Date.now(); ctx.toast('Spotify is busy for a moment. Try that again shortly.'); } return; }
   if (e?.status === 403 && /scope/i.test(e.message)) { ctx.needReconnect(); return; }
   ctx.toast(e?.message || String(e));
 }
@@ -379,6 +381,11 @@ export async function openPage(kind, id, { replace = false } = {}) {
     else if (kind === 'liked') await likedPage(my);
   } catch (e) {
     if (page !== my) return;
+    if (e?.rateLimited) {   // Spotify needs a breather: load it by itself as soon as that's over
+      $('#detail-body').innerHTML = `<p class="empty">Spotify is busy for a moment. This page loads by itself in a few seconds…</p>`;
+      setTimeout(() => { if (page === my) openPage(kind, id, { replace: true }); }, coolingDown() + 800);
+      return;
+    }
     $('#detail-head').innerHTML = '';
     $('#detail-body').innerHTML = `<p class="empty">Couldn't open this: ${esc(e.message)}</p>`;
     report(e);
