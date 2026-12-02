@@ -1,0 +1,161 @@
+/* Lumen for Spotify: the look.
+   Built on Spotify's own design-system colour variables (--background-base, --text-subdued, …) and its
+   layout ids (#main-view, #Desktop_LeftSidebar_Id, …), never on its generated class names, so Spotify
+   updates don't throw it off. Everything is scoped to html.lumen-themed: if Lumen steps aside, so does this. */
+
+/* ---------- the backdrop: the album art, softly blurred, behind the whole app ---------- */
+#lumen-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  background:
+    radial-gradient(60% 70% at 15% 20%, var(--lumen-c1, #2a2238) 0%, transparent 70%),
+    radial-gradient(55% 60% at 85% 30%, var(--lumen-c2, #1c2436) 0%, transparent 70%),
+    radial-gradient(70% 70% at 50% 100%, var(--lumen-c3, #311f2a) 0%, transparent 75%),
+    #0b0b10;
+  transition: background .9s ease; }
+.lumen-bg-art { position: absolute; inset: -12%; background: center / cover no-repeat;
+  filter: blur(var(--lumen-blur, 70px)) saturate(1.5); transform: scale(1.08); opacity: .85;
+  transition: opacity .9s ease; will-change: opacity; }
+.lumen-bg-tint { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6,6,10, calc(var(--lumen-dim, .45) * .8)), rgba(6,6,10, var(--lumen-dim, .45))); }
+html[data-lumen-bg="colors"] .lumen-bg-art { display: none; }
+html[data-lumen-bg="off"] #lumen-bg { background: #0d0d10; }
+html[data-lumen-bg="off"] .lumen-bg-art { display: none; }
+
+/* Spotify's own layers become see-through so the backdrop shows */
+html.lumen-themed { background: #0b0b10 !important; }
+html.lumen-themed body, html.lumen-themed #main, html.lumen-themed .Root, html.lumen-themed [data-lumen-clear] { background-color: transparent !important; }
+html.lumen-themed .Root { position: relative; z-index: 1; }
+
+/* ---------- colours: Spotify's design tokens, retuned for glass ---------- */
+html.lumen-themed.encore-dark-theme,
+html.lumen-themed .encore-dark-theme,
+html.lumen-themed .encore-base-set,
+html.lumen-themed .encore-layout-themes {
+  --background-base: rgba(16, 16, 22, .40);
+  --background-highlight: rgba(255, 255, 255, .085);
+  --background-press: rgba(255, 255, 255, .05);
+  --background-elevated-base: rgba(34, 34, 44, .78);
+  --background-elevated-highlight: rgba(54, 54, 66, .82);
+  --background-elevated-press: rgba(28, 28, 36, .82);
+  --background-tinted-base: rgba(255, 255, 255, .08);
+  --background-tinted-highlight: rgba(255, 255, 255, .12);
+  --background-tinted-press: rgba(255, 255, 255, .05);
+  --essential-bright-accent: var(--lumen-accent, #1ed760);
+  --text-bright-accent: var(--lumen-accent, #1ed760);
+  --decorative-subdued: rgba(255, 255, 255, .1);
+}
+html[data-lumen-glass="solid"].lumen-themed.encore-dark-theme, html[data-lumen-glass="solid"].lumen-themed .encore-dark-theme,
+html[data-lumen-glass="solid"].lumen-themed .encore-base-set { --background-base: rgba(14, 14, 18, .9); }
+
+/* ---------- the panels: glass sheets with a light rim ---------- */
+html.lumen-themed :is(#Desktop_LeftSidebar_Id, #main-view, #Desktop_PanelContainer_Id, [data-testid="now-playing-bar"]) {
+  border-radius: 14px;
+  box-shadow: inset 0 .5px 0 rgba(255,255,255,.16), inset 0 0 0 .5px rgba(255,255,255,.07), 0 10px 30px -12px rgba(0,0,0,.45);
+}
+html[data-lumen-glass="frosted"].lumen-themed :is(#Desktop_LeftSidebar_Id, #main-view, #Desktop_PanelContainer_Id) {
+  backdrop-filter: blur(24px) saturate(1.5) brightness(1.05);
+}
+html[data-lumen-glass="frosted"].lumen-themed.encore-dark-theme, html[data-lumen-glass="frosted"].lumen-themed .encore-dark-theme,
+html[data-lumen-glass="frosted"].lumen-themed .encore-base-set { --background-base: rgba(60, 58, 70, .30); }
+html.lumen-themed [data-testid="now-playing-bar"] { background: rgba(14, 14, 20, .38) !important; backdrop-filter: blur(20px) saturate(1.6); }
+html[data-lumen-glass="solid"].lumen-themed [data-testid="now-playing-bar"] { background: rgba(14, 14, 18, .92) !important; backdrop-filter: none; }
+/* Spotify's progress and volume bars pick up the album accent */
+html.lumen-themed [data-testid="playback-progressbar"], html.lumen-themed [data-testid="volume-bar"] { --fg-color: var(--lumen-accent, #1ed760); }
+
+/* ---------- Lumen's own controls ---------- */
+.lumen-np-btn, .lumen-menu-btn {
+  width: 32px; height: 32px; border-radius: 50%; border: 0; display: inline-grid; place-items: center; flex: none;
+  background: transparent; color: var(--text-subdued, #b3b3b3); cursor: pointer; transition: color .15s, transform .15s, background .15s; }
+.lumen-np-btn svg, .lumen-menu-btn svg { width: 18px; height: 18px; }
+.lumen-np-btn:hover, .lumen-menu-btn:hover { color: #fff; background: rgba(255,255,255,.08); transform: scale(1.06); }
+.lumen-np-btn:active, .lumen-menu-btn:active { transform: scale(.94); }
+html.lumen-np-open .lumen-np-btn { color: var(--lumen-accent, #1ed760); }
+.lumen-menu-btn { width: 40px; height: 40px; margin-right: 8px; background: rgba(255,255,255,.07); }
+.lumen-np-btn.floating, .lumen-menu-btn.floating { position: fixed; z-index: 2147483000; background: rgba(20,20,26,.7); backdrop-filter: blur(12px); color: #fff; }
+.lumen-np-btn.floating { right: 18px; bottom: 100px; width: 44px; height: 44px; }
+.lumen-menu-btn.floating { right: 18px; top: 70px; }
+
+.lumen-glass { background: rgba(255,255,255,.07); box-shadow: inset 0 .5px 0 rgba(255,255,255,.35), inset 0 0 0 .5px rgba(255,255,255,.12), 0 8px 24px -10px rgba(0,0,0,.5);
+  backdrop-filter: blur(14px) saturate(1.7); }
+html[data-lumen-glass="solid"] .lumen-glass { background: rgba(32,32,40,.95); backdrop-filter: none; }
+
+/* ---------- settings menu ---------- */
+.lumen-menu { position: fixed; right: 16px; top: 64px; width: 360px; max-height: calc(100vh - 170px); z-index: 2147483001;
+  border-radius: 18px; color: #fff; font: 14px/1.35 var(--encore-body-font-stack, system-ui, sans-serif);
+  background: rgba(24, 24, 32, .82); display: flex; flex-direction: column; overflow: hidden;
+  opacity: 0; transform: translateY(-6px) scale(.98); transform-origin: top right; pointer-events: none;
+  transition: opacity .18s ease, transform .28s cubic-bezier(.22,1,.36,1); }
+.lumen-menu.show { opacity: 1; transform: none; pointer-events: auto; }
+.lumen-menu-head { display: flex; align-items: baseline; justify-content: space-between; padding: 16px 18px 10px; }
+.lumen-menu-head b { font-size: 18px; letter-spacing: -.01em; }
+.lumen-menu-head span { color: var(--text-subdued, #b3b3b3); font-size: 12px; }
+.lumen-menu-body { overflow: auto; padding: 0 18px 16px; }
+.lumen-row { display: flex; flex-direction: column; gap: 7px; padding: 9px 0; }
+.lumen-row > span { font-size: 12.5px; font-weight: 600; color: var(--text-subdued, #b3b3b3); }
+.lumen-seg { display: flex; gap: 4px; background: rgba(255,255,255,.06); padding: 3px; border-radius: 10px; }
+.lumen-seg button { flex: 1; border: 0; border-radius: 8px; padding: 7px 6px; background: transparent; color: #ddd; font: inherit; font-size: 13px; cursor: pointer; transition: background .15s; }
+.lumen-seg button:hover { background: rgba(255,255,255,.06); }
+.lumen-seg button.on { background: rgba(255,255,255,.92); color: #111; font-weight: 600; }
+.lumen-row input[type=range] { width: 100%; accent-color: var(--lumen-accent, #1ed760); }
+.lumen-sec { margin: 14px 0 6px; font-size: 12.5px; font-weight: 700; color: var(--text-subdued, #b3b3b3); text-transform: uppercase; letter-spacing: .05em; }
+.lumen-health { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.lumen-health li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,.04); }
+.lumen-health li span { color: var(--text-subdued, #b3b3b3); text-align: right; }
+.lumen-health li.ok b::before { content: "●"; color: #4ade80; margin-right: 7px; font-size: 10px; }
+.lumen-health li.off b::before { content: "●"; color: #f59e0b; margin-right: 7px; font-size: 10px; }
+.lumen-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 14px; }
+.lumen-actions button { border: 0; border-radius: 10px; padding: 9px; background: rgba(255,255,255,.08); color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+.lumen-actions button:hover { background: rgba(255,255,255,.14); }
+
+/* ---------- Lumen Now Playing ---------- */
+.lumen-np { position: fixed; inset: 0; z-index: 2147482990; display: grid; grid-template-columns: minmax(320px, 42%) 1fr; gap: 4vw;
+  padding: 7vh 5vw; color: #fff; font-family: var(--encore-title-font-stack, var(--encore-body-font-stack, system-ui, sans-serif));
+  opacity: 0; transform: scale(1.02); pointer-events: none; transition: opacity .35s ease, transform .5s cubic-bezier(.22,1,.36,1); }
+.lumen-np.show { opacity: 1; transform: none; pointer-events: auto; }
+.lumen-np-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden;
+  background: radial-gradient(70% 80% at 20% 30%, var(--np-c1, #2a2238), transparent 70%), radial-gradient(60% 70% at 90% 70%, var(--np-c2, #1c2436), transparent 70%), var(--np-c3, #141018); }
+.lumen-np-art-bg { position: absolute; inset: -15%; background: center / cover; filter: blur(90px) saturate(1.6); opacity: .7; transform: scale(1.1); transition: background-image .8s; }
+.lumen-np-tint { position: absolute; inset: 0; background: rgba(6,6,10,.38); }
+.lumen-np-close { position: absolute; top: 22px; right: 22px; width: 42px; height: 42px; border-radius: 50%; border: 0; color: #fff; cursor: pointer; display: grid; place-items: center; }
+.lumen-np-close svg { width: 18px; height: 18px; }
+.lumen-np-left { align-self: center; display: flex; flex-direction: column; gap: 22px; min-width: 0; max-width: 520px; justify-self: center; width: 100%; }
+.lumen-np-cover { width: 100%; aspect-ratio: 1; border-radius: 14px; overflow: hidden; box-shadow: 0 30px 70px -20px rgba(0,0,0,.65); transition: transform .6s cubic-bezier(.22,1,.36,1); }
+.lumen-np.paused .lumen-np-cover { transform: scale(.92); }
+.lumen-np-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lumen-np-title { font-size: 26px; font-weight: 750; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lumen-np-artist { font-size: 17px; opacity: .7; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lumen-np-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; cursor: pointer; }
+.lumen-np-bar i { display: block; height: 100%; background: rgba(255,255,255,.9); transform-origin: left; transform: scaleX(0); }
+.lumen-np-times { display: flex; justify-content: space-between; font-size: 12px; opacity: .6; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.lumen-np-controls { display: flex; justify-content: center; align-items: center; gap: 26px; }
+.lumen-np-controls button { width: 54px; height: 54px; border-radius: 50%; border: 0; color: #fff; cursor: pointer; display: grid; place-items: center; transition: transform .2s cubic-bezier(.22,1,.36,1); }
+.lumen-np-controls button.big { width: 72px; height: 72px; }
+.lumen-np-controls button svg { width: 24px; height: 24px; }
+.lumen-np-controls button.big svg { width: 30px; height: 30px; }
+.lumen-np-controls button:active { transform: scale(.9); }
+
+.lumen-np-lyrics { position: relative; overflow: hidden; min-width: 0;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 10%, #000 78%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 10%, #000 78%, transparent 100%); }
+.lumen-np-lines { position: absolute; inset: 0; }
+.lumen-line { position: absolute; left: 0; right: 0; font-size: var(--lumen-lyric-size, 40px); font-weight: 750; line-height: 1.18; letter-spacing: -.015em;
+  color: rgba(255,255,255,.32); cursor: pointer; transform-origin: left center; padding: 4px 8px; border-radius: 12px;
+  transition: transform .7s cubic-bezier(.2,1,.32,1), filter .5s ease, color .4s ease; will-change: transform; }
+html[data-lumen-align="center"] .lumen-line { text-align: center; transform-origin: center; }
+.lumen-line:hover { background: rgba(255,255,255,.06); }
+.lumen-line.plain { position: static; color: rgba(255,255,255,.85); font-size: calc(var(--lumen-lyric-size, 40px) * .7); cursor: default; }
+.lumen-line.active { color: rgba(255,255,255,.42); }
+.lumen-line .w { background: linear-gradient(90deg, #fff var(--wp, -20%), rgba(255,255,255,.42) calc(var(--wp, -20%) + 18%)); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-block; transition: transform .6s cubic-bezier(.2,1,.32,1); }
+.lumen-line:not(.active) .w { background: none; color: inherit; }
+.lumen-line.active .w.on { transform: translateY(-2px); }
+.lumen-line.past { color: rgba(255,255,255,.22); }
+.lumen-line .fill { background: linear-gradient(90deg, #fff var(--p, -10%), rgba(255,255,255,.42) calc(var(--p, -10%) + 14%)); -webkit-background-clip: text; background-clip: text; }
+.lumen-line.active .fill { color: transparent; }
+.lumen-line.gap { height: 1.2em; }
+.lumen-line .dots { display: inline-flex; gap: .3em; padding-top: .3em; }
+.lumen-line .dots i { width: .28em; height: .28em; border-radius: 50%; background: currentColor; }
+.lumen-line.active.gap .dots i { animation: lumen-breathe 1.8s ease-in-out infinite; color: #fff; }
+.lumen-line.active.gap .dots i:nth-child(2) { animation-delay: .2s; } .lumen-line.active.gap .dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes lumen-breathe { 50% { transform: scale(1.35); opacity: 1; } }
+.lumen-np-msg { position: absolute; top: 30%; left: 8px; display: flex; flex-direction: column; gap: 8px; }
+.lumen-np-msg b { font-size: 30px; font-weight: 750; }
+.lumen-np-msg span { opacity: .6; font-size: 14px; }
+@media (max-width: 900px) { .lumen-np { grid-template-columns: 1fr; grid-template-rows: auto 1fr; padding: 5vh 6vw; } .lumen-np-left { max-width: 360px; } .lumen-np-cover { width: 220px; margin: 0 auto; } }
+@media (prefers-reduced-motion: reduce) { .lumen-line, .lumen-np, .lumen-menu { transition: none !important; } }

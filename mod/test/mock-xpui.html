@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- A stand-in for Spotify's app, with the same structure and data-testid hooks as the real one
+     (checked against open.spotify.com), and a fake player that ticks like Spotify's does. -->
+<html><head><meta charset="utf-8"><title>Spotify – Web Player</title>
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'">
+<style>
+  body { margin: 0; background: #000; color: #fff; font-family: system-ui; }
+  .encore-dark-theme { --background-base: #121212; --background-highlight: #1f1f1f; --text-subdued: #b3b3b3; --essential-bright-accent: #1ed760; --background-elevated-base: #1f1f1f; }
+  .Root { display: grid; grid-template: "nav nav" 64px "left main" 1fr "bar bar" 72px / 280px 1fr; height: 100vh; gap: 8px; padding: 8px; box-sizing: border-box; background: #000; }
+  #global-nav-bar { grid-area: nav; display: flex; justify-content: space-between; align-items: center; }
+  #Desktop_LeftSidebar_Id { grid-area: left; background: var(--background-base); border-radius: 8px; padding: 12px; }
+  #main-view { grid-area: main; background: var(--background-base); border-radius: 8px; padding: 16px; overflow: auto; }
+  [data-testid=now-playing-bar] { grid-area: bar; display: grid; grid-template-columns: 1fr 1.4fr 1fr; align-items: center; }
+  [data-testid=now-playing-widget] { display: flex; gap: 10px; align-items: center; }
+  [data-testid=now-playing-widget] img { width: 56px; height: 56px; border-radius: 4px; }
+  .center { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .times { display: flex; gap: 8px; align-items: center; width: 100%; }
+  [data-testid=playback-progressbar] { flex: 1; }
+  [data-testid=progress-bar] { height: 4px; background: #444; position: relative; }
+  .right { display: flex; justify-content: flex-end; } .right > div { display: flex; align-items: center; gap: 8px; }
+  button { background: #222; color: #fff; border: 0; padding: 6px 10px; border-radius: 16px; }
+</style></head>
+<body>
+<div id="main"><div class="Root encore-dark-theme" data-testid="root">
+  <div id="global-nav-bar" data-testid="global-nav-bar"><a>Spotify</a><div><input data-testid="search-input" placeholder="What do you want to play?"></div><div class="nav-right"><button>Profile</button></div></div>
+  <div id="Desktop_LeftSidebar_Id"><nav aria-label="Main">Your Library<ul><li>Liked Songs</li><li>Playlist 1</li></ul></nav></div>
+  <div id="main-view"><div class="main-view-container"><h1>Good evening</h1><p>Spotify home goes here.</p></div></div>
+  <aside data-testid="now-playing-bar" aria-label="Now playing bar">
+    <div><div data-testid="now-playing-widget"><img data-testid="cover-art-image" alt=""><div><a data-testid="context-item-link" href="#"></a><div><a data-testid="context-item-info-artist" href="/artist/1"></a></div></div></div></div>
+    <div class="center"><div data-testid="player-controls"><div data-testid="general-controls">
+      <button data-testid="control-button-skip-back" aria-label="Previous">⏮</button>
+      <button data-testid="control-button-playpause" aria-label="Pause">⏯</button>
+      <button data-testid="control-button-skip-forward" aria-label="Next">⏭</button></div></div>
+      <div class="times"><div data-testid="playback-position">0:00</div>
+        <div data-testid="playback-progressbar"><label><input type="range" min="0" max="1000" step="5" value="0"></label><div data-testid="progress-bar"></div></div>
+        <div data-testid="playback-duration">0:00</div></div></div>
+    <div class="right"><div><button>Queue</button><div data-testid="volume-bar"><button data-testid="volume-bar-toggle-mute-button">🔊</button></div></div></div>
+  </aside>
+</div></div>
+<script>
+  // fake player: songs, position ticking once a second (like Spotify's clock), controls, seeking
+  const params = new URLSearchParams(location.search);
+  const songs = [
+    { id: 'TRK0', title: 'Neon Rivers', artist: 'The Testers', dur: 200000, color: '#e0457b' },
+    { id: 'TRK1', title: 'Quiet Hours', artist: 'Mock Band', dur: 150000, color: '#3d7bd9' },
+    { id: 'TRK2', title: 'Grey Matter', artist: 'Monochrome', dur: 180000, color: '#202020' },
+  ];
+  const P = window.fakePlayer = { i: 0, pos: 0, playing: true, at: performance.now(), clicks: [] };
+  const cover = s => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.fillStyle = s.color; x.fillRect(0, 0, 64, 64); x.fillStyle = '#fff'; x.fillRect(20, 20, 8, 8); return c.toDataURL(); };
+  const fmt = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const q = id => document.querySelector(`[data-testid="${id}"]`);
+  P.now = () => P.playing ? Math.min(P.pos + performance.now() - P.at, songs[P.i].dur) : P.pos;
+  function show() {
+    const s = songs[P.i];
+    q('context-item-link').textContent = s.title;
+    q('context-item-link').setAttribute('href', `/album/ALB${P.i}?highlight=spotify:track:${s.id}`);
+    q('context-item-info-artist').textContent = s.artist;
+    q('cover-art-image').src = cover(s);
+    q('playback-duration').textContent = fmt(s.dur);
+    if (params.has('media') && navigator.mediaSession) {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist, album: 'Album', artwork: [{ src: cover(s), sizes: '64x64' }] });
+    }
+  }
+  function load(i) { P.i = (i + songs.length) % songs.length; P.pos = 0; P.at = performance.now(); show(); tick(); }
+  let lastShown = '';
+  function tick() {
+    const s = songs[P.i]; let n = P.now();
+    if (!q('playback-position')) return;
+    if (n >= s.dur) { load(P.i + 1); return; }
+    if (fmt(n) !== lastShown) { lastShown = fmt(n); q('playback-position').textContent = lastShown; }
+    q('playback-progressbar').querySelector('input').value = String(Math.round(n / s.dur * 1000));
+    q('control-button-playpause').setAttribute('aria-label', P.playing ? 'Pause' : 'Play');
+    if (params.has('media') && navigator.mediaSession && performance.now() - (P.msAt || 0) > 1000) {
+      P.msAt = performance.now();
+      navigator.mediaSession.playbackState = P.playing ? 'playing' : 'paused';
+      navigator.mediaSession.setPositionState({ duration: s.dur / 1000, position: n / 1000, playbackRate: 1 });
+    }
+  }
+  // like Spotify's player bar: redrawn every frame, so the clock text changes right as the second ticks over
+  (function loop() { requestAnimationFrame(loop); if (q('playback-position')) tick(); })();
+  q('control-button-playpause').onclick = () => { P.clicks.push('toggle'); P.pos = P.now(); P.playing = !P.playing; P.at = performance.now(); tick(); };
+  q('control-button-skip-forward').onclick = () => { P.clicks.push('next'); load(P.i + 1); };
+  q('control-button-skip-back').onclick = () => { P.clicks.push('prev'); load(P.i - 1); };
+  const range = q('playback-progressbar').querySelector('input');
+  range.addEventListener('change', () => { P.clicks.push('seek'); P.pos = Number(range.value) / 1000 * songs[P.i].dur; P.at = performance.now(); tick(); });
+  // simulate Spotify re-rendering the right side of the player bar
+  window.rerenderRight = () => { const r = document.querySelector('.right > div'); const c = r.cloneNode(true); c.querySelectorAll('.lumen-np-btn').forEach(b => b.remove()); r.replaceWith(c); };
+  load(0);
+</script>
+</body></html>

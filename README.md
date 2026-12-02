@@ -1,5 +1,12 @@
 # Lumen: your own Spotify player
 
+> **New: Lumen for Spotify (desktop).** Lumen now also runs *inside the official Spotify app* on Windows and Mac:
+> real Spotify underneath, with the Lumen look and Apple Music-style lyrics on top, self-updating and built not to
+> break when Spotify updates. See [mod/README.md](mod/README.md). One-line install:
+> Windows (PowerShell): `irm https://raw.githubusercontent.com/leoble123/lumen/main/mod/install.ps1 | iex`.
+> Mac (Terminal): `curl -fsSL https://raw.githubusercontent.com/leoble123/lumen/main/mod/install.sh | bash`.
+
+
 Liquid-glass design, Apple Music-style synced lyrics, and a fully customizable UI.
 Lumen doesn't modify the Spotify app, so Spotify updates can't break it.
 

@@ -1,0 +1,31 @@
+{
+  "version": "2.0.0",
+  "notes": "Lumen for Spotify: the Lumen look, Now Playing with Apple Music-style lyrics, and settings, loaded into the official Spotify app. Self-updating, self-healing, nothing in Spotify is modified.",
+  "released": "2026-12-02T00:48:07.001Z",
+  "files": {
+    "lumen.js": "10fa07eec39080f22c7ac0b0e8418a33cd0a60e1be64075e897eebc215f17a02",
+    "lumen.css": "7d30627639c27b5ddc1c23127bd56f27f888388364842e9b8ee68c2bf482d293"
+  },
+  "kill": {},
+  "launcher": {
+    "version": "2.0.0",
+    "files": {
+      "windows-amd64": {
+        "path": "mod/dist/lumen-windows-amd64.exe",
+        "sha256": "3b26e490c51fe60fc2c7b4396b77de42df308b6a600c57088135fd42b5034729"
+      },
+      "darwin-arm64": {
+        "path": "mod/dist/lumen-darwin-arm64",
+        "sha256": "b183b365ba95908e02e7a4c232864a07d4fc642273054257df2e9bca18ffdc80"
+      },
+      "darwin-amd64": {
+        "path": "mod/dist/lumen-darwin-amd64",
+        "sha256": "0ef164eb00e71b3137e69b18f424b640a3c2bfac3f4c7413f91e27cf0003ac37"
+      },
+      "linux-amd64": {
+        "path": "mod/dist/lumen-linux-amd64",
+        "sha256": "5d4cdec4a001bd2b2a3ae7d095feb4d9442743f53020a83c3eb10b7590214794"
+      }
+    }
+  }
+}
