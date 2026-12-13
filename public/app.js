@@ -1,5 +1,5 @@
 import { login, handleCallback, isLoggedIn, logout, store } from './auth.js';
-import { api } from './api.js';
+import { api, clearCache, requestStats } from './api.js';
 import { getLyrics, parseLRC, withGaps, timeWords } from './lyrics.js';
 import { sdkSource, remoteSource, demoSource, phoneSource } from './playback.js';
 import { icons, hydrateIcons } from './icons.js';
@@ -20,7 +20,6 @@ import * as sleep from './sleep.js';
 import * as stats from './stats.js';
 import * as pip from './pip.js';
 import * as info from './info.js';
-import * as newmusic from './newmusic.js';
 import * as gestures from './gestures.js';
 const { haptic } = gestures;
 import { extraLines, canRomanize, LANGS, defaultLang } from './lyrics-extra.js';
@@ -100,6 +99,7 @@ const SCHEMA = [
     { key: 'uiFont', type: 'select', label: 'App font', def: 'system', options: fonts.OPTIONS },
   ]},
   { group: 'Advanced', items: [
+    { key: '_usage', type: 'button', label: 'How much is Lumen asking Spotify?', action: () => { const r = requestStats(); toast(`${r.lastMinute} requests in the last minute, ${r.lastHour} in the last hour`); }, hint: 'Spotify limits requests per app, shared by all your devices. Lumen remembers answers and checks rarely to stay well under it.' },
     { key: '_css', type: 'button', label: 'Edit custom CSS…', action: () => cssedit.open(), hint: 'Style anything with your own CSS (like Spicetify). Saved on this computer only.' },
   ]},
   { group: 'Updates', items: [
@@ -228,7 +228,7 @@ function buildSettingsUI() {
       <button class="set-btn danger" id="set-logout" hidden>Log out of Spotify</button>
     </div>`);
   $('#set-reset').onclick = resetSettings;
-  $('#set-logout').onclick = () => { logout(); location.reload(); };
+  $('#set-logout').onclick = async () => { logout(); await clearCache(); location.reload(); };
   $('#set-connect').onclick = () => { closeSettings(); source?.stop(); source = null; showWelcome(true); };
   $('#set-install').onclick = promptInstall;
   $('#set-check').onclick = () => checkUpdates(true);
@@ -855,7 +855,6 @@ function showView(name) {
   moveTabThumb(true);
   updateMini();
   if (name === 'nowplaying') { lastShownSec = -1; lastPct = -1; }
-  if (name === 'new') newmusic.open();
   if (name === 'library') loadLibrary();
   if (name === 'home') { home.load(); renderStats(); }
   if (name === 'search') { if (!searchInput.value.trim()) renderRecents(); if (!matchMedia('(hover: none)').matches) setTimeout(() => searchInput.focus(), 80); }
@@ -895,7 +894,7 @@ function onTileClick(e) {
   if (t.dataset.kind) pages.openPage(t.dataset.kind, t.dataset.id);
   return true;
 }
-document.addEventListener('click', e => { if (e.target.closest('#view-detail .tile, #view-home .tile, #view-new .tile')) onTileClick(e); });
+document.addEventListener('click', e => { if (e.target.closest('#view-detail .tile, #view-home .tile')) onTileClick(e); });
 
 async function loadLibrary(force) {
   const el = $('#playlists');
@@ -1252,7 +1251,7 @@ async function switchMode(mode, { resume = false } = {}) {
 function paletteCommands() {
   const go = (v, label, icon) => ({ group: 'Go to', title: label, icon, run: () => { pages.resetStack(); showView(v); } });
   const cmds = [
-    go('home', 'Home', 'home'), go('new', 'New Music', 'sparkle'), go('nowplaying', 'Now Playing', 'note'), go('library', 'Library', 'library'), go('search', 'Search', 'search'),
+    go('home', 'Home', 'home'), go('nowplaying', 'Now Playing', 'note'), go('library', 'Library', 'library'), go('search', 'Search', 'search'),
     { group: 'Playback', title: state.paused ? 'Play' : 'Pause', icon: state.paused ? 'play' : 'pause', hint: 'Space', run: () => $('#btn-play').click() },
     { group: 'Playback', title: 'Next song', icon: 'next', hint: 'Shift →', run: () => $('#btn-next').click() },
     { group: 'Playback', title: 'Previous song', icon: 'prev', hint: 'Shift ←', run: () => $('#btn-prev').click() },
@@ -1344,7 +1343,6 @@ async function boot() {
   media.setup({ disabled: ANDROID, getState: () => state, position, toggle: () => $('#btn-play').click(), next: () => $('#btn-next').click(), prev: () => $('#btn-prev').click(), seek: ms => seekTo(ms) });
   $('#open-palette').onclick = () => palette.openPalette();
   gestures.setup({ next: () => $('#btn-next').click(), prev: () => $('#btn-prev').click(), openNowPlaying: () => showView('nowplaying') });
-  newmusic.setup({ isLoggedIn, onBadge: n => { $('#tabbar [data-view=new] .tab-dot').hidden = !n; } });
   sleep.setup({ getState: () => state, toast, openMenu: pages.openMenu, pause: () => source && !state.paused && run(() => source.toggle()),
     onChange: () => { $('#sleep-chip').hidden = !sleep.active(); $('#sleep-chip b').textContent = sleep.label(); $('#btn-sleep').classList.toggle('on', sleep.active()); } });
   pip.setup({ getState: () => state, currentLine, toast, toggle: () => $('#btn-play').click(), next: () => $('#btn-next').click(), prev: () => $('#btn-prev').click() });
@@ -1383,7 +1381,6 @@ async function boot() {
   else showWelcome(true);
   setupUpdates().catch(() => {});
   // quietly check for new releases a little after start-up (for the dot on the New tab)
-  if (isLoggedIn()) setTimeout(() => newmusic.refresh().catch(() => {}), 12000);
 }
 boot();
 
@@ -1397,4 +1394,4 @@ function rateLimitNote(e) {
   toast('Spotify is busy for a moment. Try that again shortly.');
 }
 
-window.__lumen = { ANDROID, extractColors, newmusic, sleep, stats, pip, info, songInfo, get lyricsLines() { return lines; }, pages, devices, home, palette, themes, bgGl, applyAll, wallpaper, particles, cssedit, get artPalettes() { return artPalettes; }, settings, setSetting, resetSettings, checkUpdates, get readyVersion() { return readyVersion; }, get runningVersion() { return runningVersion; }, get state() { return state; }, get source() { return source; } };
+window.__lumen = { ANDROID, extractColors, sleep, stats, pip, info, songInfo, get lyricsLines() { return lines; }, pages, devices, home, palette, themes, bgGl, applyAll, wallpaper, particles, cssedit, get artPalettes() { return artPalettes; }, settings, setSetting, resetSettings, checkUpdates, get readyVersion() { return readyVersion; }, get runningVersion() { return runningVersion; }, get state() { return state; }, get source() { return source; } };

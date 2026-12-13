@@ -1,4 +1,5 @@
 import { getToken } from './auth.js';
+import * as kv from './kv.js';
 
 // Spotify Web API wrapper that stays under Spotify's rate limit:
 //  - at most 4 requests in flight; background work ("low" priority) waits behind anything you tapped
@@ -28,20 +29,43 @@ const queue = { high: [], poll: [], low: [] };
 const cache = new Map();      // url -> { at, ttl, data }
 const pending = new Map();    // url -> promise (in-flight GETs)
 
+// How long each kind of answer counts as fresh, and whether it's remembered on this device between visits.
+// Remembered answers are shown instantly; once older than their time they're still shown, and refreshed
+// quietly in the background (so a reload or a revisit costs Spotify little or nothing).
 const TTL = [
-  [/^\/me\/player/, 0],
-  [/^\/me\/(library\/contains|tracks|playlists|albums)/, 15e3],
-  [/^\/me\/top\//, 30 * 60e3],
-  [/^\/me\/following/, 10 * 60e3],
-  [/^\/me$/, 30 * 60e3],
-  [/^\/(artists|albums)\//, 15 * 60e3],
-  [/^\/search/, 5 * 60e3],
-  [/^\/playlists\//, 60e3],
+  [/^\/me\/player\/recently-played/, 3 * 60e3, true],
+  [/^\/me\/player/, 0, false],
+  [/^\/me\/library\/contains/, 60e3, false],
+  [/^\/me\/(tracks|playlists|albums)/, 2 * 60e3, true],
+  [/^\/me\/top\//, 6 * 3600e3, true],
+  [/^\/me\/following/, 6 * 3600e3, true],
+  [/^\/me$/, 24 * 3600e3, true],
+  [/^\/(artists|albums)\//, 12 * 3600e3, true],
+  [/^\/search/, 60 * 60e3, true],
+  [/^\/playlists\//, 5 * 60e3, true],
 ];
-const ttlFor = path => (TTL.find(([re]) => re.test(path)) || [0, 0])[1];
+const ruleFor = path => TTL.find(([re]) => re.test(path)) || [null, 0, false];
+const ttlFor = path => ruleFor(path)[1];
+const KEEP = 7 * 864e5;       // remembered answers are thrown away after a week
+const DISK = 'api:';
+const revalidating = new Set();
+
+// a small count of what's been asked of Spotify (shown in Customize → Advanced)
+const sent = [];
+export function requestStats() { const now = Date.now(); while (sent.length && now - sent[0] > 3600e3) sent.shift(); return { lastMinute: sent.filter(t => now - t < 60e3).length, lastHour: sent.length }; }
 
 export const coolingDown = () => Math.max(0, cooldownUntil - Date.now());
-export function clearCache() { cache.clear(); }
+export async function clearCache() { cache.clear(); for (const k of await kv.keys(DISK)) kv.del(k); }
+// forget remembered library answers after you change something (likes, playlist edits…)
+let libGen = 0;   // goes up with every change you make; answers asked for before a change aren't remembered
+async function forgetLibrary() {
+  libGen++;
+  for (const k of [...pending.keys()]) if (/\/me\/|\/playlists\//.test(k)) pending.delete(k);
+  for (const k of [...cache.keys()]) if (/\/me\/|\/playlists\//.test(k)) cache.delete(k);
+  for (const k of await kv.keys(DISK)) if (/\/me\/|\/playlists\//.test(k) && !/\/me\/top\/|\/me$/.test(k)) kv.del(k);
+}
+// drop week-old remembered answers (once per start)
+setTimeout(async () => { for (const k of await kv.keys(DISK)) { const v = await kv.get(k); if (!v || Date.now() - v.at > KEEP) kv.del(k); } }, 20000);
 
 function slot(priority) {
   if (inFlight < MAX_IN_FLIGHT && !queue.high.length && (priority === 'high' || (!queue.poll.length && !queue.low.length))) { inFlight++; return Promise.resolve(); }
@@ -65,17 +89,30 @@ export async function api(path, { method = 'GET', body, query, priority = 'high'
   if (query) Object.entries(query).forEach(([k, v]) => v != null && url.searchParams.set(k, v));
   const key = url.toString();
   const apiPath = url.pathname.replace(/^\/v1/, '');
-  const ttl = method === 'GET' ? ttlFor(apiPath) : 0;
+  const [, ttl, remember] = method === 'GET' ? ruleFor(apiPath) : [null, 0, false];
   if (method === 'GET' && !fresh) {
     const c = cache.get(key);
     if (c && Date.now() - c.at < c.ttl) return c.data;
     if (pending.has(key)) return pending.get(key);
+    if (remember) {
+      const d = await kv.get(DISK + key).catch(() => null);
+      if (d && Date.now() - d.at < KEEP) {
+        if (Date.now() - d.at < ttl) { cache.set(key, { at: d.at, ttl, data: d.data }); return d.data; }
+        // older than its time: show it now, refresh it in the background
+        if (!revalidating.has(key) && !coolingDown()) {
+          revalidating.add(key);
+          api(path, { method, query, priority: 'low', fresh: true }).catch(() => {}).finally(() => revalidating.delete(key));
+        }
+        return d.data;
+      }
+    }
   }
   // During a short Spotify pause, things you tapped simply wait it out; everything else backs off quietly
   if (coolingDown()) {
     if (priority === 'high' && coolingDown() <= 20000) await new Promise(r => setTimeout(r, coolingDown() + 200));
     else throw slowDownError();
   }
+  const gen = libGen;
   const run = (async () => {
     await takeToken(priority);
     await slot(priority);
@@ -84,14 +121,19 @@ export async function api(path, { method = 'GET', body, query, priority = 'high'
   })();
   if (method === 'GET') { pending.set(key, run); run.finally(() => pending.delete(key)).catch(() => {}); }
   const data = await run;
-  if (ttl && method === 'GET') { cache.set(key, { at: Date.now(), ttl, data }); if (cache.size > 400) cache.delete(cache.keys().next().value); }
-  // anything you change makes the cached copies of your library stale
-  if (method !== 'GET') for (const k of [...cache.keys()]) if (/\/me\/|\/playlists\//.test(k)) cache.delete(k);
+  const outdated = gen !== libGen && /\/me\/|\/playlists\//.test(key);
+  if (ttl && method === 'GET' && !outdated) {
+    cache.set(key, { at: Date.now(), ttl, data }); if (cache.size > 400) cache.delete(cache.keys().next().value);
+    if (remember && data) kv.set(DISK + key, { at: Date.now(), data }).catch(() => {});
+  }
+  // anything you change makes the remembered copies of your library stale
+  if (method !== 'GET') await forgetLibrary();
   return data;
 }
 
 async function send(url, method, body, retry) {
   if (coolingDown()) throw slowDownError();
+  sent.push(Date.now());
   const res = await fetch(url, {
     method,
     headers: { Authorization: `Bearer ${await getToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },

@@ -1,11 +1,8 @@
 # Lumen: your own Spotify player
 
-> **New: Lumen for Spotify (desktop).** Lumen now also runs *inside the official Spotify app* on Windows and Mac:
-> real Spotify underneath, with the Lumen look and Apple Music-style lyrics on top, self-updating and built not to
-> break when Spotify updates. See [mod/README.md](mod/README.md). One-line install:
-> Windows (PowerShell): `irm https://raw.githubusercontent.com/leoble123/lumen/main/mod/install.ps1 | iex`.
-> Mac (Terminal): `curl -fsSL https://raw.githubusercontent.com/leoble123/lumen/main/mod/install.sh | bash`.
-
+> The experimental desktop mod (Lumen inside the Spotify app, in `mod/`) is retired and switched off remotely.
+> To remove it completely, run `%LOCALAPPDATA%\Lumen\lumen.exe --uninstall` (Windows) or
+> `~/Library/Application\ Support/Lumen/lumen --uninstall` (Mac).
 
 Liquid-glass design, Apple Music-style synced lyrics, and a fully customizable UI.
 Lumen doesn't modify the Spotify app, so Spotify updates can't break it.
@@ -77,17 +74,20 @@ node tools/release.js 0.4.1 "What's new in this version"
 git commit -am "Lumen 0.4.1" && git push
 ```
 
-## New Music
-The **New** tab (✦) is built from what you actually listen to: your Spotify top artists (this month, lately, all time),
-top songs, recently played, plays counted by Lumen, saved albums and follows. **For you** puts the releases from the
-artists you play most first (with the reason), **Coming soon** shows announced albums with a live countdown
-(from MusicBrainz and Spotify pre-saves, since Spotify has no upcoming-release data), and the rest is listed by date.
-A dot on the tab means something new came out.
-
 ## Artist pages
 Popular songs (5, then *Show more*), the latest release, your own top songs by them and how long you've listened,
 the full discography (albums, singles & EPs, appears on), who they work with, a countdown for anything announced,
 and a short bio from Wikipedia.
+
+## Staying under Spotify's limit
+Spotify limits how many requests a personal app can make, shared by every device using it. Lumen:
+- remembers answers on your device (your profile for a day, albums and artists for 12 hours, your
+  playlists for a couple of minutes), so pages and reloads open instantly and cost almost nothing;
+- only checks "what's playing?" when music is playing on *another* device (in Lumen itself and on the
+  phone, updates arrive by themselves), at the moment the song ends, when you come back to Lumen,
+  and otherwise every 10 seconds while you're looking, or once a minute in the background;
+- paces its requests and waits out short pauses quietly.
+Customize → Advanced → *How much is Lumen asking Spotify?* shows the numbers.
 
 ## Downloads
 Spotify's songs are copy-protected, so only the Spotify app may save them for offline. The **↓** button on albums,

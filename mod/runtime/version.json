@@ -6,7 +6,11 @@
     "lumen.js": "8ed2a54ddddf9ec857cdd4c66cd9c686fced39b3c7daf74ffcf3d6d370a3a31e",
     "lumen.css": "8f3e102c532279a98e873afb457f78e507e5a96a87f27ec2666011ff329a6e52"
   },
-  "kill": {},
+  "kill": {
+    "theme": true,
+    "lyrics": true,
+    "menu": true
+  },
   "launcher": {
     "version": "2.0.0",
     "files": {

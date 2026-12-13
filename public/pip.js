@@ -5,6 +5,7 @@ let ctx, win = null, shown = {};
 export function setup(c) { ctx = c; }
 export const supported = () => 'documentPictureInPicture' in window;
 export const isOpen = () => !!win;
+Object.defineProperty(window, '__lumenPipOpen', { get: () => !!win, configurable: true });   // (lets the player keep checking while only the mini player is visible)
 
 const CSS = `
 *{box-sizing:border-box;margin:0}html,body{height:100%}

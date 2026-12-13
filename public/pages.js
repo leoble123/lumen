@@ -350,7 +350,9 @@ export async function refreshLikeButton() {
 export async function toggleNowPlayingLike() {
   const t = ctx.getState().track;
   if (!t || t.id === 'demo') return ctx.toast('Connect Spotify to like songs.');
-  const on = !$('#btn-like').classList.contains('on');
+  const btn = $('#btn-like'), on = !btn.classList.contains('on');
+  likeSeq++;   // the tap wins over any check that was already on its way
+  btn.classList.toggle('on', on); btn.innerHTML = on ? icons.heart : icons.heartLine;
   await run(() => librarySave(t.uri, on).then(() => ctx.toast(on ? 'Saved to Liked Songs' : 'Removed from Liked Songs')));
   refreshLikeButton();
 }

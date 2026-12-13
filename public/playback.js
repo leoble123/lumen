@@ -25,14 +25,15 @@ const fromApiState = s => ({
   shuffle: s.shuffle_state, repeat: s.repeat_state, volume: s.device?.volume_percent, deviceName: s.device?.name,
 });
 
-// How long until the next "what's playing?" check. Every copy of Lumen on your account shares Spotify's
-// limit, so this stays relaxed and is smart about it instead: check right when the song ends,
-// shortly after you change something, and rarely when nothing is happening or the app is in the background.
-function nextCheck(st, base = 5000) {
-  if (document.hidden) return 30000;
-  if (!st?.track) return 5000;
-  if (st.paused) return 6000;
-  base = Math.min(base, 4000);
+// How long until the next "what's playing?" check (only needed while following ANOTHER device: when music plays
+// in Lumen itself or through the phone's Spotify app, updates arrive by themselves at no cost).
+// Every copy of Lumen on your account shares Spotify's limit, so this is relaxed but smart: it checks right
+// when the song should end, right when you come back to Lumen, shortly after you change something, and
+// otherwise every 10 s while you're looking, once a minute in the background (more often if the mini player is open).
+function nextCheck(st, base = 10000) {
+  if (document.hidden) return window.__lumenPipOpen ? 10000 : 60000;
+  if (!st?.track) return 15000;
+  if (st.paused) return 15000;
   const left = (st.track.durationMs || 0) - (st.positionMs + performance.now() - st.at);
   return Math.max(1200, Math.min(base, left + 800));
 }
@@ -53,12 +54,12 @@ function follower({ onState, localActive, isMine }) {
   let timer, stopped = false, remote = null;
   async function poll() {
     if (stopped) return;
-    let next = document.hidden ? 30000 : 6000;
+    let next = document.hidden ? 60000 : 10000;
     try {
       if (await localActive()) remote = null;
       else {
         const s = await api('/me/player', { query: { additional_types: 'track,episode' }, priority: 'poll' });
-        if (s?.item && s.device && !isMine(s.device)) { remote = fromApiState(s); onState(remote); next = nextCheck(remote, 6000); }
+        if (s?.item && s.device && !isMine(s.device)) { remote = fromApiState(s); onState(remote); next = nextCheck(remote); }
         else remote = null;
       }
     } catch (e) { if (e.rateLimited) next = Math.max(next, coolingDown() + 1000); }
@@ -167,7 +168,7 @@ export function remoteSource({ onState, onError }) {
       const st = s ? fromApiState(s) : { track: null, positionMs: 0, paused: true, at: performance.now() };
       onState(st);
       timer = setTimeout(poll, nextCheck(st));
-    } catch (e) { onError('poll', e.message); timer = setTimeout(poll, Math.max(document.hidden ? 30000 : 5000, coolingDown() + 1000)); }
+    } catch (e) { onError('poll', e.message); timer = setTimeout(poll, Math.max(document.hidden ? 60000 : 10000, coolingDown() + 1000)); }
   }
   const refresh = () => { clearTimeout(timer); timer = setTimeout(poll, 900); };
   const call = (p, opts) => api(p, opts).then(refresh).catch(e => {
