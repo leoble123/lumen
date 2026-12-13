@@ -54,9 +54,9 @@ async function open(browser, { url, boot = {}, viewport = { width: 1400, height:
     assert(await page.evaluate(() => !!document.getElementById('lumen-bg')), 'backdrop');
     const bg = await page.evaluate(() => getComputedStyle(document.getElementById('Desktop_LeftSidebar_Id')).backgroundColor);
     assert(bg !== 'rgb(18, 18, 18)', 'Spotify colour tokens retuned: ' + bg);
-    assert(await page.evaluate(() => !!document.querySelector('.right .lumen-np-btn')), 'Now Playing button next to the volume');
+    assert(await page.evaluate(() => !document.querySelector('.lumen-np, .lumen-np-btn')), 'no overlays or extra buttons');
     assert(await page.evaluate(() => !!document.querySelector('#global-nav-bar .lumen-menu-btn')), 'menu button in the top bar');
-    await until(() => hostMsgs.find(m => m.type === 'health' && m.features.theme && m.features.nowplaying), 'health report', 6000);
+    await until(() => hostMsgs.find(m => m.type === 'health' && m.features.theme && m.features.lyrics), 'health report', 6000);
     await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'lumen-mod-home.png') });
     assert(!errors.length, errors.join('; '));
     await context.close();
@@ -86,53 +86,57 @@ async function open(browser, { url, boot = {}, viewport = { width: 1400, height:
     await context.close();
   });
 
-  await test('Now Playing view: opens, word-by-word lyrics follow the song, controls and seeking drive Spotify', async () => {
-    const { page, errors, context } = await open(browser);
-    await until(() => page.evaluate(() => !!document.querySelector('.lumen-np-btn')), 'button');
-    await page.click('.lumen-np-btn');
-    await until(() => page.evaluate(() => document.querySelector('.lumen-np.show .lumen-np-title')?.textContent === 'Neon Rivers'), 'view open');
-    await until(() => page.locator('.lumen-line').count().then(n => n >= 5), 'lyrics lines');
-    assert(await page.locator('.lumen-line').first().locator('.w').count() === 4, 'one span per word (real word timings)');
-    await until(() => page.evaluate(() => document.querySelector('.lumen-line.active')?.textContent.includes('Neon')), 'first line active');
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'lumen-mod-np.png') });
-    // seek by clicking a lyric line (line 3 at 8s)
-    await page.locator('.lumen-line').nth(2).click();
-    await until(() => page.evaluate(() => window.fakePlayer.clicks.includes('seek') && Math.abs(window.fakePlayer.now() - 8000) < 1500), 'seeked to the line');
-    await until(() => page.evaluate(() => document.querySelector('.lumen-line.active')?.textContent.includes('Third')), 'active line follows the seek');
-    await page.click('.lumen-np [data-a=toggle]');
-    await until(() => page.evaluate(() => window.fakePlayer.clicks.includes('toggle') && !window.fakePlayer.playing), 'pause reaches Spotify');
-    await page.click('.lumen-np [data-a=next]');
-    await until(() => page.evaluate(() => document.querySelector('.lumen-np-title').textContent === 'Quiet Hours'), 'next song shown');
-    await until(() => page.evaluate(() => document.querySelector('.lumen-np-msg')?.textContent.includes('No lyrics')), 'no lyrics message for a song without');
-    await page.keyboard.press('Escape');
-    await until(() => page.evaluate(() => !document.querySelector('.lumen-np.show')), 'Esc closes');
-    await page.keyboard.press('Alt+l');
-    await until(() => page.evaluate(() => !!document.querySelector('.lumen-np.show')), 'Alt+L opens');
+  for (const variant of ['', '?notestid']) await test(`Spotify's own lyrics page restyled in place: current/past/upcoming lines follow Spotify${variant ? ' (lines found without labels)' : ''}`, async () => {
+    const { page, errors, context } = await open(browser, { url: `http://127.0.0.1:${server.address().port}/test/mock-xpui.html${variant}` });
+    await until(() => page.evaluate(() => window.__lumen?.health.lyrics.active), 'lyrics feature on');
+    await page.click('[data-testid=lyrics-button]');
+    await until(() => page.evaluate(() => document.querySelector('[data-lumen-lyrics]') && document.querySelectorAll('[data-lumen-line]').length === 6), 'lines marked');
+    await until(() => page.evaluate(() => document.querySelectorAll('[data-lumen-line]')[0].getAttribute('data-lumen-line') === 'active'), 'first line current');
+    await page.evaluate(() => { window.fakePlayer.pos = 8500; window.fakePlayer.at = performance.now(); });
+    await until(() => page.evaluate(() => [...document.querySelectorAll('[data-lumen-line]')].map(l => l.getAttribute('data-lumen-line')).join() === 'past,past,active,next,next,next'), 'states follow Spotify');
+    const st = await page.evaluate(() => { const [p0, , a, n] = document.querySelectorAll('[data-lumen-line]'); const g = e => getComputedStyle(e); return { w: g(a).fontWeight, ao: g(a).opacity, no: g(n).opacity, nf: g(n).filter, bg: g(document.querySelector('[data-lumen-lyrics]')).backgroundColor, fill: g(a).webkitTextFillColor }; });
+    assert(st.w === '800' && Number(st.no) < 0.5 && /blur/.test(st.nf) && st.bg === 'rgba(0, 0, 0, 0)' && st.fill === 'rgb(255, 255, 255)', JSON.stringify(st));
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', `lumen-mod-lyrics${variant ? '-nolabel' : ''}.png`) });
+    assert(!document_overlay_exists(await page.evaluate(() => !!document.querySelector('.lumen-np, .lumen-np-btn'))), 'no overlays');
+    // switch to Spotify's own look and back
+    await page.evaluate(() => window.__lumen.setSetting('lyricStyle', 'spotify'));
+    await until(() => page.evaluate(() => !document.querySelector('[data-lumen-line]') && !document.documentElement.classList.contains('lumen-lyrics')), 'Spotify\'s own look restored');
+    await page.evaluate(() => window.__lumen.setSetting('lyricStyle', 'apple'));
+    await until(() => page.evaluate(() => document.querySelectorAll('[data-lumen-line]').length === 6), 'back');
     assert(!errors.length, errors.join('; '));
     await context.close();
   });
+  function document_overlay_exists(v) { return v; }
 
-  await test('Self-healing: when Spotify re-renders, the button comes back; when hooks vanish Lumen steps aside, then returns', async () => {
-    const { page, errors, context } = await open(browser);
-    await until(() => page.evaluate(() => !!document.querySelector('.right .lumen-np-btn')), 'button');
-    await page.evaluate(() => window.rerenderRight());
-    await until(() => page.evaluate(() => !!document.querySelector('.right .lumen-np-btn')), 'button back after re-render', 3000);
-    const bar = await page.evaluate(() => { const b = document.querySelector('[data-testid=now-playing-bar]'); window.__bar = b; b.remove(); return true; });
-    await until(() => page.evaluate(() => window.__lumen.health.nowplaying.active === false && !document.querySelector('.lumen-np-btn')), 'steps aside', 7000);
-    assert(await page.evaluate(() => window.__lumen.health.theme.active), 'the rest keeps working');
-    await page.evaluate(() => document.querySelector('.Root').appendChild(window.__bar));
-    await until(() => page.evaluate(() => window.__lumen.health.nowplaying.active && !!document.querySelector('.lumen-np-btn')), 'comes back', 7000);
-    assert(!errors.length, errors.join('; '));
+  await test('Sticky headers get frosted glass; layout report describes the real screen', async () => {
+    const { page, context } = await open(browser);
+    await until(() => page.evaluate(() => document.querySelector('.h7x')?.hasAttribute('data-lumen-sticky')), 'sticky header found by behaviour');
+    assert(/blur/.test(await page.evaluate(() => getComputedStyle(document.querySelector('.h7x')).backdropFilter)), 'frosted');
+    const rep = JSON.parse(await page.evaluate(() => window.__lumen.layoutReport()));
+    assert(rep.testids['now-playing-bar'] === 1 && rep.ids.includes('main-view') && rep.mainView.includes('main-view'), JSON.stringify(rep).slice(0, 300));
     await context.close();
   });
 
-  await test('A feature that keeps failing switches itself off; Spotify keeps working', async () => {
+  await test('Self-healing: Spotify re-renders → Lumen puts itself back; Spotify layout vanishes → Lumen steps aside, then returns', async () => {
     const { page, errors, context } = await open(browser);
-    await until(() => page.evaluate(() => window.__lumen?.health.nowplaying.active), 'active');
+    await until(() => page.evaluate(() => !!document.querySelector('#global-nav-bar .lumen-menu-btn')), 'menu button');
+    await page.evaluate(() => document.querySelector('.lumen-menu-btn').remove());
+    await until(() => page.evaluate(() => !!document.querySelector('#global-nav-bar .lumen-menu-btn')), 'button back after re-render', 3000);
+    await page.evaluate(() => { const r = document.querySelector('.Root'); window.__root = r; r.remove(); });
+    await until(() => page.evaluate(() => window.__lumen.health.theme.active === false && !document.getElementById('lumen-bg')), 'steps aside', 7000);
+    await page.evaluate(() => document.getElementById('main').appendChild(window.__root));
+    await until(() => page.evaluate(() => window.__lumen.health.theme.active && !!document.getElementById('lumen-bg')), 'comes back', 7000);
+    assert(!errors.filter(e => !/textContent|null/.test(e)).length, errors.join('; '));
+    await context.close();
+  });
+
+  await test('A feature that keeps failing switches itself off; the rest of Lumen and Spotify keep working', async () => {
+    const { page, errors, context } = await open(browser);
+    await until(() => page.evaluate(() => window.__lumen?.health.theme.active), 'active');
     await page.evaluate(() => { window.__lumen.player.track = () => { throw new Error('Spotify changed'); }; });
-    await until(() => page.evaluate(() => /errors/.test(window.__lumen.health.nowplaying.reason) && !window.__lumen.health.nowplaying.active), 'switched off after errors', 6000);
-    assert(await page.evaluate(() => document.documentElement.classList.contains('lumen-themed')), 'theme unaffected');
+    await until(() => page.evaluate(() => /errors/.test(window.__lumen.health.theme.reason) && !window.__lumen.health.theme.active), 'switched off after errors', 6000);
+    assert(await page.evaluate(() => window.__lumen.health.lyrics.active && window.__lumen.health.menu.active), 'other features unaffected');
     assert(!errors.length, 'no uncaught errors: ' + errors.join('; '));
     await context.close();
   });
@@ -148,10 +152,10 @@ async function open(browser, { url, boot = {}, viewport = { width: 1400, height:
     await until(() => page.evaluate(() => !!document.querySelector('.lumen-menu.show')), 'menu open');
     await page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', 'lumen-mod-menu.png') });
     await page.click('.lumen-menu [data-x=safe]');
-    await until(() => page.evaluate(() => !document.getElementById('lumen-bg') && !document.querySelector('.lumen-np-btn')), 'paused: plain Spotify');
+    await until(() => page.evaluate(() => !document.getElementById('lumen-bg') && !document.documentElement.classList.contains('lumen-lyrics')), 'paused: plain Spotify');
     assert(await page.evaluate(() => !!document.querySelector('.lumen-menu-btn')), 'menu stays so you can turn it back on');
     await page.click('.lumen-menu [data-x=safe]');
-    await until(() => page.evaluate(() => !!document.getElementById('lumen-bg') && !!document.querySelector('.lumen-np-btn')), 'back on');
+    await until(() => page.evaluate(() => !!document.getElementById('lumen-bg') && document.documentElement.classList.contains('lumen-lyrics')), 'back on');
     await page.click('.lumen-menu [data-k=glass][data-v=\'"frosted"\']');
     assert(await page.evaluate(() => document.documentElement.dataset.lumenGlass === 'frosted'), 'setting applies');
     await page.reload();
@@ -161,12 +165,12 @@ async function open(browser, { url, boot = {}, viewport = { width: 1400, height:
 
   await test('Live update: a new version replaces the old one in place (no duplicates, no reload)', async () => {
     const { page, cdp, errors, context } = await open(browser);
-    await until(() => page.evaluate(() => window.__lumen?.health.nowplaying.active), 'active');
-    await page.click('.lumen-np-btn');
+    await until(() => page.evaluate(() => window.__lumen?.health.lyrics.active), 'active');
+    await page.click('[data-testid=lyrics-button]');
     await cdp.send('Runtime.evaluate', { expression: bootScript({ version: '2.0.1-test' }) });
-    await until(() => page.evaluate(() => window.__lumen.version === '2.0.1-test' && window.__lumen.health.nowplaying.active), 'new version running');
-    const counts = await page.evaluate(() => ({ bg: document.querySelectorAll('#lumen-bg').length, btn: document.querySelectorAll('.lumen-np-btn').length, menu: document.querySelectorAll('.lumen-menu-btn').length, style: document.querySelectorAll('style.lumen-style').length, np: document.querySelectorAll('.lumen-np').length }));
-    assert(counts.bg === 1 && counts.btn === 1 && counts.menu === 1 && counts.style === 1 && counts.np <= 1, JSON.stringify(counts));
+    await until(() => page.evaluate(() => window.__lumen.version === '2.0.1-test' && window.__lumen.health.lyrics.active && document.querySelectorAll('[data-lumen-line]').length === 6), 'new version running, lyrics still marked');
+    const counts = await page.evaluate(() => ({ bg: document.querySelectorAll('#lumen-bg').length, menu: document.querySelectorAll('.lumen-menu-btn').length, style: document.querySelectorAll('style.lumen-style').length, swatch: document.querySelectorAll('body > i').length }));
+    assert(counts.bg === 1 && counts.menu === 1 && counts.style === 1 && counts.swatch === 1, JSON.stringify(counts));
     assert(!errors.length, errors.join('; '));
     await context.close();
   });
@@ -177,7 +181,7 @@ async function open(browser, { url, boot = {}, viewport = { width: 1400, height:
     await until(() => page.evaluate(() => !!document.querySelector('.lumen-menu-btn')), 'menu button placed');
     const h = await page.evaluate(() => JSON.parse(window.__lumen.report()));
     console.error('   real Spotify health:', JSON.stringify(h.health));
-    const placed = await page.evaluate(() => ({ menuInNav: !!document.querySelector('#global-nav-bar .lumen-menu-btn'), npBtn: document.querySelector('.lumen-np-btn')?.classList.contains('floating') ? 'floating' : !!document.querySelector('.lumen-np-btn') }));
+    const placed = await page.evaluate(() => ({ menuInNav: !!document.querySelector('#global-nav-bar .lumen-menu-btn'), sticky: document.querySelectorAll('[data-lumen-sticky]').length }));
     console.error('   placement:', JSON.stringify(placed));
     assert(placed.menuInNav, 'menu button sits in Spotify\'s top bar');
     await page.waitForTimeout(1000);

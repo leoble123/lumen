@@ -1,10 +1,10 @@
 {
-  "version": "2.0.0",
-  "notes": "Lumen for Spotify: the Lumen look, Now Playing with Apple Music-style lyrics, and settings, loaded into the official Spotify app. Self-updating, self-healing, nothing in Spotify is modified.",
-  "released": "2026-12-02T00:48:07.001Z",
+  "version": "2.0.1",
+  "notes": "Modded-Spotify style: no overlays. Spotify's own lyrics page gets the Lumen look in place, sticky headers get frosted glass, settings button looks native, and a layout report for tuning to your Spotify.",
+  "released": "2026-12-13T18:31:26.229Z",
   "files": {
-    "lumen.js": "10fa07eec39080f22c7ac0b0e8418a33cd0a60e1be64075e897eebc215f17a02",
-    "lumen.css": "7d30627639c27b5ddc1c23127bd56f27f888388364842e9b8ee68c2bf482d293"
+    "lumen.js": "8ed2a54ddddf9ec857cdd4c66cd9c686fced39b3c7daf74ffcf3d6d370a3a31e",
+    "lumen.css": "8f3e102c532279a98e873afb457f78e507e5a96a87f27ec2666011ff329a6e52"
   },
   "kill": {},
   "launcher": {

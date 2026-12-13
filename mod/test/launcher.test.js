@@ -54,7 +54,7 @@ function publish(version, { js, css, kill, tamper } = {}) {
 
   await test('No release online yet: Lumen loads its built-in copy into the open page, and is attached', async () => {
     await until(() => ver().then(v => v === '2.0.0'), 'built-in Lumen running in the page');
-    await until(() => page.evaluate(() => window.__lumen.health.theme.active && window.__lumen.health.nowplaying.active), 'features on');
+    await until(() => page.evaluate(() => window.__lumen.health.theme.active && window.__lumen.health.lyrics.active), 'features on');
     const s = await until(() => status().then(s => s.attached && s), 'status says attached');
     assert(s.runtime === '2.0.0', JSON.stringify(s));
   });
@@ -69,7 +69,7 @@ function publish(version, { js, css, kill, tamper } = {}) {
     publish('2.0.1');
     await until(() => ver().then(v => v === '2.0.1'), 'page runs 2.0.1');
     await until(() => status().then(s => s.current === '2.0.1' && !s.trial), 'marked current after a healthy start');
-    assert(await page.evaluate(() => document.querySelectorAll('.lumen-np-btn').length) === 1, 'no duplicates');
+    assert(await page.evaluate(() => document.querySelectorAll('.lumen-menu-btn').length) === 1, 'no duplicates');
     assert(fs.existsSync(path.join(HOME, 'runtime/2.0.1/lumen.js')), 'stored on disk');
   });
 
@@ -94,7 +94,7 @@ function publish(version, { js, css, kill, tamper } = {}) {
   await test('Remote switch: a feature can be turned off for everyone without a new version', async () => {
     publish('2.0.1', { kill: { theme: true } });   // same version, new switches
     await until(() => page.evaluate(() => window.__lumen.health.theme.reason === 'switched off by a Lumen update' && !document.getElementById('lumen-bg') || JSON.stringify({ n: document.querySelectorAll('#lumen-bg').length, st: document.querySelectorAll('.lumen-style').length, themed: document.documentElement.className, btn: document.querySelectorAll('.lumen-np-btn').length })).then(v => v === true), 'theme switched off', 20000);
-    assert(await page.evaluate(() => window.__lumen.health.nowplaying.active && document.querySelectorAll('.lumen-np-btn').length === 1), 'the rest still on, one copy');
+    assert(await page.evaluate(() => window.__lumen.health.lyrics.active && document.querySelectorAll('.lumen-menu-btn').length === 1), 'the rest still on, one copy');
     const loads = logs.join('').split('Lumen 2.0.1 loaded').length;
     await wait(5000);
     assert(logs.join('').split('Lumen 2.0.1 loaded').length === loads, 'not reloaded again while nothing changes');
