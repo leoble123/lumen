@@ -74,6 +74,15 @@ node tools/release.js 0.4.1 "What's new in this version"
 git commit -am "Lumen 0.4.1" && git push
 ```
 
+## Liked Songs, sorted properly
+Spotify's own genres are oddly specific ("escape room", "pov: indie"), so Lumen folds them into ~17 clear
+genres (Hip-Hop, Pop, R&B & Soul, Indie & Alternative, Rock, Electronic, Latin, K-Pop & J-Pop, Afro &
+Caribbean, Country, Metal, Chill & Lo-fi, …), each with real sub-genres (Trap, Drill, Melodic rap, Neo-soul,
+Shoegaze & Dream pop, House, Reggaeton…). Artists without Spotify genres get them from MusicBrainz.
+Switch to **Eras** for 2020s / 2010s / 90s…, sort by release date, artist, album, title or length, play just
+that selection, or **Save as playlist**. Each artist is looked up once, slowly in the background, and
+remembered on your device for a month, so it barely touches Spotify's limit.
+
 ## Artist pages
 Popular songs (5, then *Show more*), the latest release, your own top songs by them and how long you've listened,
 the full discography (albums, singles & EPs, appears on), who they work with, a countdown for anything announced,

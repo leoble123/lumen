@@ -984,3 +984,20 @@ body.perf-smooth.appearance-light :is(#tabbar, #mini, .circle-btn.glass) { backg
 #detail-body .track:nth-child(12) { animation-delay: 304ms; }
 .cd b { transition: opacity .2s; }
 @media (prefers-reduced-motion: reduce) { .hero-art img, .hero-info > *, #detail-body .track, .latest, .soon-hero { animation: none !important; } }
+
+/* ================= v1.4: Liked Songs by genre / era ================= */
+.lk-tools { margin: 4px 0 14px; display: flex; flex-direction: column; gap: 10px; }
+.lk-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lk-top .pill { padding: 8px 14px; font-size: 13.5px; display: inline-flex; align-items: center; gap: 7px; }
+.lk-top .pill svg { width: 16px; height: 16px; }
+.seg-mini { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.07); }
+.seg-mini button { padding: 6px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; color: var(--text-2); transition: background .2s, color .2s; }
+.seg-mini button.on { background: rgba(255,255,255,.92); color: #111; }
+.lk-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent); mask-image: linear-gradient(90deg, #000 92%, transparent); }
+.lk-chips::-webkit-scrollbar { display: none; }
+.lk-chips .q-chip { flex: none; white-space: nowrap; }
+.lk-chips .q-chip b { font-weight: 600; opacity: .55; margin-left: 3px; font-size: .9em; }
+.lk-subs .q-chip { font-size: 13px; padding: 6px 12px; }
+.lk-progress { flex: none; align-self: center; font-size: 12.5px; color: var(--text-2); padding: 0 6px; white-space: nowrap; }
+body.appearance-light .seg-mini { background: rgba(0,0,0,.06); }
+body.appearance-light .seg-mini button.on { background: #111; color: #fff; }

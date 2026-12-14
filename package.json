@@ -1,6 +1,6 @@
 {
   "name": "lumen-player",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "A personal Spotify player with Apple Music-style lyrics",
   "main": "main.js",
   "scripts": {

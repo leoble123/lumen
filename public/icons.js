@@ -3,6 +3,7 @@ const s = (body, filled = false) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true" ${filled ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'}>${body}</svg>`;
 
 export const icons = {
+  sort: s('<path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5"/>'),
   external: s('<path d="M14 4h6v6M20 4l-9 9M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/>'),
   download: s('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>'),
   play: s('<path d="M7.2 4.3v15.4c0 .9 1 1.5 1.8 1l12.4-7.7c.7-.5.7-1.5 0-2L9 3.3c-.8-.5-1.8.1-1.8 1z"/>', true),

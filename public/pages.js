@@ -4,6 +4,7 @@ import { icons } from './icons.js';
 import * as info from './info.js';
 import * as stats from './stats.js';
 import * as upcoming from './upcoming.js';
+import * as genres from './genres.js';
 
 let ctx;                 // { toast, play, showView, getState, getSource, refreshLibrary, needReconnect }
 const $ = s => document.querySelector(s);
@@ -248,11 +249,11 @@ function playlistForm({ title, name = '', description = '', isPublic = false, su
   });
 }
 
-export async function createPlaylist(addUris) {
-  const f = await playlistForm({ title: 'New playlist', submit: 'Create' });
+export async function createPlaylist(addUris, name = '') {
+  const f = await playlistForm({ title: 'New playlist', submit: 'Create', name });
   if (!f) return null;
   const pl = await api('/me/playlists', { method: 'POST', body: f });
-  if (addUris?.length) await api(`/playlists/${pl.id}/items`, { method: 'POST', body: { uris: addUris } });
+  for (let i = 0; i < (addUris?.length || 0); i += 100) await api(`/playlists/${pl.id}/items`, { method: 'POST', body: { uris: addUris.slice(i, i + 100) } });
   ownedCache = null; ctx.refreshLibrary();
   ctx.toast(addUris?.length ? `Added to ${pl.name}` : `Created “${pl.name}”`);
   return pl;
@@ -710,30 +711,136 @@ export function openInSpotify(uri) {
   setTimeout(() => { if (document.hasFocus()) window.open(`https://open.spotify.com/${type}/${id}`, '_blank', 'noopener'); }, 1200);
 }
 
+/* ---------- Liked Songs: sort and filter by clean genres, by era, and more ---------- */
+const LIKED_SORTS = [['added', 'Recently added'], ['added-old', 'Oldest added'], ['new', 'Newest releases'], ['old', 'Oldest releases'],
+  ['artist', 'Artist A–Z'], ['album', 'Album A–Z'], ['title', 'Title A–Z'], ['length', 'Longest first']];
+const eraOf = t => { const y = Number(String(t.released || '').slice(0, 4)); if (!y) return null; return y < 1960 ? 'Before 1960' : y >= 2020 ? '2020s' : y >= 2000 ? `${y - y % 10}s` : `${String(y - y % 10).slice(2)}s`; };
+const ERA_ORDER = ['2020s', '2010s', '2000s', '90s', '80s', '70s', '60s', 'Before 1960'];
+let likedStopGenres = null;
+
 async function likedPage(my) {
   const user = await getMe();
-  let tracks = [];
+  let tracks = [], loaded = false, progress = null;   // progress: [done, total] while genres are being worked out
+  const genreOf = new Map();                          // artist id -> { genre, sub } | null
   const collection = `spotify:user:${user.id}:collection`;
+  const view = Object.assign({ by: 'genre', genre: null, sub: null, era: null, sort: 'added' }, (() => { try { return JSON.parse(localStorage.getItem('lumen.likedView')) || {}; } catch { return {}; } })());
+  const saveView = () => { try { localStorage.setItem('lumen.likedView', JSON.stringify(view)); } catch {} };
+  const gOf = t => genreOf.get(t.artists[0]?.id);
+  const filtered = () => {
+    let l = tracks;
+    if (view.by === 'genre' && view.genre) l = l.filter(t => { const g = gOf(t); return view.genre === 'Unsorted' ? g === null : g && g.genre === view.genre && (!view.sub || g.sub === view.sub); });
+    if (view.by === 'era' && view.era) l = l.filter(t => eraOf(t) === view.era);
+    const by = { added: (a, b) => b.addedAt.localeCompare(a.addedAt), 'added-old': (a, b) => a.addedAt.localeCompare(b.addedAt),
+      new: (a, b) => String(b.released).localeCompare(String(a.released)), old: (a, b) => String(a.released || '9').localeCompare(String(b.released || '9')),
+      artist: (a, b) => (a.artists[0]?.name || '').localeCompare(b.artists[0]?.name || ''), album: (a, b) => (a.album?.name || '').localeCompare(b.album?.name || ''),
+      title: (a, b) => a.name.localeCompare(b.name), length: (a, b) => (b.durationMs || 0) - (a.durationMs || 0) }[view.sort];
+    return view.sort === 'added' ? l : [...l].sort(by);
+  };
+  const isPlain = () => !view.genre && !view.era && view.sort === 'added';
+  const label = () => view.by === 'genre' && view.genre ? (view.sub || view.genre) : view.by === 'era' && view.era ? view.era : '';
+  let shown = [];
   const playFrom = async i => {
-    try { await ctx.play({ context_uri: collection, offset: { uri: tracks[i].uri } }, { quiet: true }); }
-    catch { await ctx.play({ uris: tracks.slice(i, i + 100).map(t => t.uri) }); }
+    if (isPlain()) {
+      try { await ctx.play({ context_uri: collection, offset: { uri: shown[i].uri } }, { quiet: true }); return; } catch {}
+    }
+    // a filtered or re-sorted list plays as its own queue, starting at the song you picked
+    await ctx.play({ uris: [...shown.slice(i), ...shown.slice(0, i)].slice(0, 300).map(t => t.uri) });
   };
-  const render = () => {
-    if (page !== my) return;
+  const playAll = async shuffle => {
+    if (!shown.length) return;
+    if (isPlain()) return playFrom(shuffle ? Math.floor(Math.random() * shown.length) : 0).then(() => ctx.getSource()?.shuffle(shuffle).catch(() => {}));
+    const list = shuffle ? [...shown].sort(() => Math.random() - 0.5) : shown;
+    await ctx.play({ uris: list.slice(0, 300).map(t => t.uri) });
+    ctx.getSource()?.shuffle(false).catch(() => {});
+  };
+  const counts = () => {
+    const c = new Map(), sub = new Map(), era = new Map();
+    for (const t of tracks) {
+      const g = gOf(t);
+      if (g) { c.set(g.genre, (c.get(g.genre) || 0) + 1); if (g.genre === view.genre) sub.set(g.sub, (sub.get(g.sub) || 0) + 1); }
+      else if (g === null) c.set('Unsorted', (c.get('Unsorted') || 0) + 1);
+      const e = eraOf(t); if (e) era.set(e, (era.get(e) || 0) + 1);
+    }
+    return { c, sub, era };
+  };
+  const chip = (attr, val, text, n, on) => `<button class="q-chip${on ? ' on' : ''}" ${attr}="${esc(val)}">${esc(text)}${n != null ? ` <b>${n}</b>` : ''}</button>`;
+  const drawTools = () => {
+    const box = $('#lk-tools'); if (!box) return;
+    const { c, sub, era } = counts();
+    let chips = '', subs = '';
+    if (view.by === 'genre') {
+      const list = [...c].sort((a, b) => a[0] === 'Unsorted' ? 1 : b[0] === 'Unsorted' ? -1 : b[1] - a[1]);
+      chips = chip('data-g', '', 'All', tracks.length, !view.genre) + list.map(([g, n]) => chip('data-g', g, g, n, view.genre === g)).join('');
+      if (progress && progress[0] < progress[1]) chips += `<span class="lk-progress">Sorting by genre… ${Math.round(progress[0] / progress[1] * 100)}%</span>`;
+      if (view.genre && sub.size > 1) subs = chip('data-s', '', 'All ' + view.genre, c.get(view.genre), !view.sub) + [...sub].sort((a, b) => b[1] - a[1]).map(([s2, n]) => chip('data-s', s2, s2, n, view.sub === s2)).join('');
+    } else {
+      chips = chip('data-e', '', 'All', tracks.length, !view.era) + ERA_ORDER.filter(e => era.has(e)).map(e => chip('data-e', e, e, era.get(e), view.era === e)).join('');
+    }
+    box.innerHTML = `<div class="lk-top">
+        <div class="seg-mini"><button data-by="genre" class="${view.by === 'genre' ? 'on' : ''}">Genres</button><button data-by="era" class="${view.by === 'era' ? 'on' : ''}">Eras</button></div>
+        <button class="glass pill lk-sort">${icons.sort || ''}<span>${esc(LIKED_SORTS.find(s2 => s2[0] === view.sort)[1])}</span></button>
+        ${label() ? `<button class="glass pill lk-save">${icons.listAdd}<span>Save as playlist</span></button>` : ''}
+      </div>
+      <div class="lk-chips">${chips}</div>${subs ? `<div class="lk-chips lk-subs">${subs}</div>` : ''}`;
+    box.querySelectorAll('[data-by]').forEach(b2 => b2.onclick = () => { view.by = b2.dataset.by; saveView(); update(); });
+    box.querySelectorAll('[data-g]').forEach(b2 => b2.onclick = () => { view.genre = b2.dataset.g || null; view.sub = null; saveView(); update(); });
+    box.querySelectorAll('[data-s]').forEach(b2 => b2.onclick = () => { view.sub = b2.dataset.s || null; saveView(); update(); });
+    box.querySelectorAll('[data-e]').forEach(b2 => b2.onclick = () => { view.era = b2.dataset.e || null; saveView(); update(); });
+    box.querySelector('.lk-sort').onclick = e => openMenu(e.currentTarget, LIKED_SORTS.map(([k, l]) => ({ label: l, icon: view.sort === k ? 'check' : '', action: () => { view.sort = k; saveView(); update(); } })));
+    const sv = box.querySelector('.lk-save');
+    if (sv) sv.onclick = () => run(() => createPlaylist(shown.map(t => t.uri), `Liked · ${label()}`));
+  };
+  const drawHead = () => {
     $('#detail-head').innerHTML = hero({ image: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#5b3cff"/><stop offset="1" stop-color="#ff5fa2"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><path transform="translate(26 26) scale(2)" fill="#fff" d="M12 20.3s-7.8-4.6-7.8-10.4A4.4 4.4 0 0 1 12 7.2a4.4 4.4 0 0 1 7.8 2.7c0 5.8-7.8 10.4-7.8 10.4z"/></svg>'),
-      label: 'Playlist', title: 'Liked Songs', sub: `${tracks.length} songs`, actions: actionBtns({ download: true }) });
-    wireHero({ download: () => download(collection), play: () => playFrom(0).then(() => ctx.getSource()?.shuffle(false).catch(() => {})), shuffle: () => playFrom(Math.floor(Math.random() * tracks.length)).then(() => ctx.getSource()?.shuffle(true).catch(() => {})) });
-    renderList($('#detail-body'), { kind: 'liked', tracks, showAlbum: true, emptyText: 'Songs you like will appear here.', playAt: playFrom,
-      onRemoveLocal: i => { tracks.splice(i, 1); render(); } });
+      label: 'Playlist', title: 'Liked Songs', sub: subText(), actions: actionBtns({ download: true }) });
+    wireHero({ download: () => download(collection), play: () => playAll(false), shuffle: () => playAll(true) });
   };
+  const subText = () => `${label() ? `${shown.length} of ${tracks.length} songs · ${esc(label())}` : `${tracks.length} songs`}${loaded ? '' : ' · loading…'}`;
+  const drawList = () => {
+    shown = filtered();
+    renderList($('#lk-list'), { kind: 'liked', tracks: shown, showAlbum: true,
+      emptyText: tracks.length ? 'No liked songs here (yet).' : 'Songs you like will appear here.', playAt: playFrom,
+      onRemoveLocal: i => { const u = shown[i].uri; tracks = tracks.filter(t => t.uri !== u); update(); } });
+  };
+  // everything at once (only when you change the view, or once loading finishes): no flashing while songs arrive
+  const update = () => {
+    if (page !== my) return;
+    drawList(); drawTools();
+    const sub = document.querySelector('#detail-head .hero-sub'); if (sub) sub.innerHTML = subText();
+  };
+  $('#detail-body').innerHTML = '<div id="lk-tools" class="lk-tools"></div><div id="lk-list"></div>';
+  drawHead();
+
+  const toEntry = e => { const t = normTrack(e.track); if (!t) return null; t.addedAt = e.added_at || ''; t.released = e.track.album?.release_date || ''; return t; };
   const first = await api('/me/tracks', { query: { limit: 50 } });
   let drawn = false;
-  await allPages(first, e => normTrack(e.track), list => {
+  await allPages(first, toEntry, list => {
     tracks = list;
     if (page !== my) return;
-    if (!drawn || !appendList($('#detail-body'), tracks)) { drawn = true; render(); }
-    else { const sub = document.querySelector('#detail-head .hero-sub'); if (sub) sub.textContent = `${tracks.length} songs`; }
+    // the plain view grows as songs arrive; a filtered view waits for everything (then draws once)
+    if (isPlain()) {
+      if (!drawn || !appendList($('#lk-list'), tracks)) { drawn = true; drawList(); }
+      shown = tracks;
+      const sub = document.querySelector('#detail-head .hero-sub'); if (sub) sub.innerHTML = subText();
+    }
+    drawTools();
   }, 3000);
+  loaded = true;
+  if (page !== my) return;
+  update();
+
+  // genres: what this device already knows shows instantly; the rest is worked out gently in the background
+  const artists = [...new Map(tracks.filter(t => t.artists[0]?.id).map(t => [t.artists[0].id, t.artists[0]])).values()];
+  likedStopGenres?.();
+  let lastDraw = 0;
+  likedStopGenres = genres.classifyArtists(artists, (results, done, total) => {
+    if (page !== my) { likedStopGenres?.(); return; }
+    for (const [id, g] of results) genreOf.set(id, g);
+    progress = [done, total];
+    // chips update as genres arrive; a genre-filtered list refreshes now and then, not on every artist
+    if (view.by === 'genre' && view.genre && (done === total || Date.now() - lastDraw > 4000)) { lastDraw = Date.now(); update(); }
+    else drawTools();
+  });
 }
 
 export function setup(c) { ctx = c; }

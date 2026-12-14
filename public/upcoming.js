@@ -15,7 +15,7 @@ export function releaseTime(date) {
 }
 
 let lastMb = 0;
-async function mbFetch(url) {   // MusicBrainz asks apps for at most one request a second
+export async function mbFetch(url) {   // MusicBrainz asks apps for at most one request a second
   const wait = Math.max(0, lastMb + 1100 - Date.now());
   lastMb = Date.now() + wait;
   if (wait) await new Promise(r => setTimeout(r, wait));
