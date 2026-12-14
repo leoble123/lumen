@@ -1,7 +1,7 @@
 {
-  "version": "1.3.0",
-  "notes": "Asks Spotify for much less: answers are remembered on your device (pages and reloads open instantly), and 'what's playing' is checked smartly instead of every few seconds. The New tab is gone. The like button reacts instantly.",
-  "released": "2026-12-13T19:13:33.760Z",
+  "version": "1.3.1",
+  "notes": "Tidier: leftovers from the New tab and the retired desktop mod removed.",
+  "released": "2026-12-14T00:12:01.618Z",
   "files": {
     "api.js": "ad7c3136facc9f6af058fe5d53484b29ff95ca13dceca12868b786d9501e51e0",
     "app.js": "04ed56c914cd78106cae851a033e51d0645a648c23c793ccf0cbd0a41128ada5",
@@ -34,7 +34,7 @@
     "playback.js": "3a3461a92da6e5d9bfc8d5361a2fb1ff55fab7cf775ebfd5c9c97498cc7277d0",
     "sleep.js": "813bc8572ab32e986b44fd7dfb4ec90515541c46c538a7cd4bdd5b7ba1751c57",
     "stats.js": "db722244658e0e0606c66e8bb575e38a3e8b53c42809e703f1033fb7817c9f19",
-    "styles.css": "674f87ae0090df828028be6d840276066f99960dc7ada963570566642c5e4c73",
+    "styles.css": "cc7bcef4020992f454560c0b231936c0aaff82d9c5e987d8b34309b085dfd104",
     "themes.js": "90545afc7622991928ba37f5b071de609f8a07f3c095906ac4caa0f35fd4eea2",
     "upcoming.js": "5a6bc3ef73f63d89bdef5d01d138be2aa03f7265cb356565b87b959854bc691a",
     "update-core.js": "7239e717d233d32a59e6fa9325e2f653f9216aa1463e730e9e5fe2a72ab07129",
